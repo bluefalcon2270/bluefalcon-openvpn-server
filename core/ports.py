@@ -56,6 +56,28 @@ def _is_listening_socket(port: int, proto: str) -> bool:
     return False
 
 
+def _check_xui_port(port: int, proto: str, xui_db: Path = Path("/etc/x-ui/x-ui.db")) -> str | None:
+    if not xui_db.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(str(xui_db), timeout=2.0)
+        if proto == "tcp":
+            p_row = conn.execute("SELECT value FROM settings WHERE key = 'webPort'").fetchone()
+            if p_row and str(p_row[0]).isdigit() and int(p_row[0]) == int(port):
+                conn.close()
+                return f"Port {port}/tcp is already in use by 3X-UI (Server Xray)."
+        inb = conn.execute(
+            "SELECT remark FROM inbounds WHERE enable = 1 AND port = ?",
+            (int(port),),
+        ).fetchone()
+        conn.close()
+        if inb:
+            return f"Port {port}/{proto} is already in use by 3X-UI inbound '{inb[0]}'."
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def check_port_conflict(
     protocol: str,
     port: int,
@@ -85,6 +107,10 @@ def check_port_conflict(
         if panel_row and str(panel_row[0]).isdigit() and int(panel_row[0]) == port:
             return f"Port {port}/tcp is already in use by BlueFalcon Web Panel."
 
+        xui_conflict = _check_xui_port(port, "tcp")
+        if xui_conflict:
+            return xui_conflict
+
         if _is_listening_socket(port, "tcp"):
             return f"Port {port}/tcp is already in use by another running service."
         return None
@@ -96,6 +122,10 @@ def check_port_conflict(
         )
         if wg_row and int(wg_row[1]) == 1 and int(wg_row[0]) == port:
             return f"Port {port}/udp is already in use by BlueFalcon Server WireGuard."
+
+        xui_conflict = _check_xui_port(port, "udp")
+        if xui_conflict:
+            return xui_conflict
 
         if _is_listening_socket(port, "udp"):
             return f"Port {port}/udp is already in use by another running service."

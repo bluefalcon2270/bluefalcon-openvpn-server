@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Unified Installer
-# Version: v1.8
+# Version: v1.9
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -13,7 +13,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.8"
+readonly FALLBACK_VERSION="v1.9"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -100,6 +100,14 @@ check_ovpn_port_conflict() {
                 return 1
             fi
         fi
+        if [[ -f /etc/x-ui/x-ui.db ]] && command -v python3 >/dev/null 2>&1; then
+            local xui_t
+            xui_t="$(python3 -c "import sqlite3,sys; c=sqlite3.connect('/etc/x-ui/x-ui.db'); p=c.execute(\"SELECT value FROM settings WHERE key='webPort'\").fetchone(); i=c.execute('SELECT remark FROM inbounds WHERE enable=1 AND port=?',(int(sys.argv[1]),)).fetchone(); print('1' if ((p and str(p[0])==sys.argv[1]) or i) else '0')" "${port}" 2>/dev/null || echo '0')"
+            if [[ "${xui_t}" == "1" ]]; then
+                echo "Port ${port}/tcp is already in use by 3X-UI (Server Xray)."
+                return 1
+            fi
+        fi
         if command -v ss >/dev/null 2>&1 && ss -tlnH 2>/dev/null | awk '{print $4}' | grep -qE ":${port}$"; then
             echo "Port ${port}/tcp is already in use by another running service."
             return 1
@@ -110,6 +118,14 @@ check_ovpn_port_conflict() {
             wg_p="$(python3 -c "import sqlite3; c=sqlite3.connect('/opt/bluefalcon/wireguard/data/wireguard.db'); r=c.execute('SELECT port, is_installed FROM settings WHERE id=1').fetchone(); print(r[0] if (r and r[1]==1) else '')" 2>/dev/null || true)"
             if [[ -n "${wg_p}" && "${wg_p}" == "${port}" ]]; then
                 echo "Port ${port}/udp is already in use by BlueFalcon Server WireGuard."
+                return 1
+            fi
+        fi
+        if [[ -f /etc/x-ui/x-ui.db ]] && command -v python3 >/dev/null 2>&1; then
+            local xui_u
+            xui_u="$(python3 -c "import sqlite3,sys; c=sqlite3.connect('/etc/x-ui/x-ui.db'); i=c.execute('SELECT remark FROM inbounds WHERE enable=1 AND port=?',(int(sys.argv[1]),)).fetchone(); print('1' if i else '0')" "${port}" 2>/dev/null || echo '0')"
+            if [[ "${xui_u}" == "1" ]]; then
+                echo "Port ${port}/udp is already in use by 3X-UI (Server Xray)."
                 return 1
             fi
         fi

@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.9] - 2026-12-15
+### Added
+- **3X-UI / Server Xray Port-Conflict Guard (`core/ports.py` & `install.sh`):** Checks `/etc/x-ui/x-ui.db` (`webPort` + active inbounds) so OpenVPN TCP/UDP port selection never collides with 3X-UI or active Xray inbounds.
+
 ## [v1.8] - 2026-12-15
 ### Changed
 - Upgraded **Download Configs** (`cli.sh`) to support single (`1`), multi-select (`1,2`), or all (`A`) selections and display each user's download link + QR code inside its own clearly bordered `[pos/total] Username` card so users are visually separated and never confused.
