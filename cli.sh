@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Standalone CLI (bf-ovpn)
-# Version: v1.4
+# Version: v1.5
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -16,7 +16,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 if [[ -f "${SCRIPT_DIR}/VERSION" ]]; then
     OVPN_VERSION="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
 else
-    OVPN_VERSION="v1.4"
+    OVPN_VERSION="v1.5"
 fi
 readonly OVPN_VERSION
 
@@ -178,14 +178,23 @@ menu_openvpn_settings() {
     echo -e "${BOLD_BLUE}                 OpenVPN Settings                 ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
-    local cur_port
+    local cur_port cur_proto ign_proto="" ign_port=""
     cur_port="$(db_get port)"
     cur_port="${cur_port:-1194}"
-    local port_in=""
+    cur_proto="$(db_get protocol)"
+    if is_engine_installed; then
+        ign_proto="${cur_proto}"
+        ign_port="${cur_port}"
+    fi
+    local port_in="" port_err=""
     while true; do
         read_tty "Enter OpenVPN Port (1-65535) [default: ${cur_port}]: " port_in || { IN_ACTION=0; return 0; }
         port_in="${port_in:-${cur_port}}"
         if [[ "${port_in}" =~ ^[0-9]+$ ]] && (( port_in >= 1 && port_in <= 65535 )); then
+            if ! port_err="$(cd "${SCRIPT_DIR}" && python3 -m core.ports "${proto}" "${port_in}" "${ign_proto}" "${ign_port}" 2>&1)"; then
+                echo -e "${RED}[✖] ${port_err} Choose another port.${NC}"
+                continue
+            fi
             port="${port_in}"
             break
         fi

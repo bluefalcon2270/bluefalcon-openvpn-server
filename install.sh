@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Unified Installer
-# Version: v1.4
+# Version: v1.5
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -13,7 +13,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.4"
+readonly FALLBACK_VERSION="v1.5"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -77,6 +77,47 @@ is_valid_ipv4() {
     for o in "${octs[@]}"; do
         (( o >= 0 && o <= 255 )) || return 1
     done
+    return 0
+}
+
+check_ovpn_port_conflict() {
+    local proto="$1"
+    local port="$2"
+    if [[ "${proto}" == "tcp" ]]; then
+        if command -v sshd >/dev/null 2>&1; then
+            local ssh_p
+            ssh_p="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}' || true)"
+            if [[ -n "${ssh_p}" && "${ssh_p}" == "${port}" ]]; then
+                echo "Port ${port}/tcp is already in use by SSH."
+                return 1
+            fi
+        fi
+        if [[ -f /opt/bluefalcon/panel/data/panel.db ]] && command -v python3 >/dev/null 2>&1; then
+            local panel_p
+            panel_p="$(python3 -c "import sqlite3; c=sqlite3.connect('/opt/bluefalcon/panel/data/panel.db'); r=c.execute(\"SELECT value FROM settings WHERE key='panel_port'\").fetchone(); print(r[0] if r else '')" 2>/dev/null || true)"
+            if [[ -n "${panel_p}" && "${panel_p}" == "${port}" ]]; then
+                echo "Port ${port}/tcp is already in use by BlueFalcon Web Panel."
+                return 1
+            fi
+        fi
+        if command -v ss >/dev/null 2>&1 && ss -tlnH 2>/dev/null | awk '{print $4}' | grep -qE ":${port}$"; then
+            echo "Port ${port}/tcp is already in use by another running service."
+            return 1
+        fi
+    else
+        if [[ -f /opt/bluefalcon/wireguard/data/wireguard.db ]] && command -v python3 >/dev/null 2>&1; then
+            local wg_p
+            wg_p="$(python3 -c "import sqlite3; c=sqlite3.connect('/opt/bluefalcon/wireguard/data/wireguard.db'); r=c.execute('SELECT port, is_installed FROM settings WHERE id=1').fetchone(); print(r[0] if (r and r[1]==1) else '')" 2>/dev/null || true)"
+            if [[ -n "${wg_p}" && "${wg_p}" == "${port}" ]]; then
+                echo "Port ${port}/udp is already in use by BlueFalcon Server WireGuard."
+                return 1
+            fi
+        fi
+        if command -v ss >/dev/null 2>&1 && ss -ulnH 2>/dev/null | awk '{print $4}' | grep -qE ":${port}$"; then
+            echo "Port ${port}/udp is already in use by another running service."
+            return 1
+        fi
+    fi
     return 0
 }
 
@@ -175,11 +216,15 @@ collect_ovpn_config() {
     echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
-    local port_in=""
+    local port_in="" port_err=""
     while true; do
         read_tty "Enter OpenVPN Port (1-65535) [default: 1194]: " port_in
         port_in="${port_in:-1194}"
         if [[ "${port_in}" =~ ^[0-9]+$ ]] && (( port_in >= 1 && port_in <= 65535 )); then
+            if ! port_err="$(check_ovpn_port_conflict "${CFG_PROTO}" "${port_in}")"; then
+                echo -e "${RED}[✖] ${port_err} Choose another port.${NC}"
+                continue
+            fi
             CFG_PORT="${port_in}"
             break
         fi

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import ipaddress
+import re
 import subprocess
 import sys
 import time
@@ -38,7 +40,16 @@ def _import_isolated_core():
         sys.modules[pkg_name] = pkg
     db_mod = importlib.import_module(f"{pkg_name}.db")
     svc_mod = importlib.import_module(f"{pkg_name}.service")
-    return db_mod, svc_mod
+    ports_mod = importlib.import_module(f"{pkg_name}.ports")
+    return db_mod, svc_mod, ports_mod
+
+
+def _is_valid_ipv4(val: str) -> bool:
+    try:
+        ipaddress.IPv4Address(val)
+        return True
+    except ValueError:
+        return False
 
 
 def _format_bytes(num: int | float) -> str:
@@ -53,11 +64,12 @@ def _format_bytes(num: int | float) -> str:
 def create_blueprint(app: Flask) -> Blueprint:
     bf_ext = app.extensions["bluefalcon"]
     login_required = bf_ext["login_required"]
-    db_mod, svc_mod = _import_isolated_core()
+    db_mod, svc_mod, ports_mod = _import_isolated_core()
 
     db_path = Path(app.config.get("BF_OVPN_DB_PATH") or (MODULE_DIR / "data" / "openvpn.db"))
     users_db_path = Path(app.config.get("BF_OVPN_USERS_DB") or db_mod.DEFAULT_USERS_DB)
     status_log_path = Path(app.config.get("BF_OVPN_STATUS_LOG") or svc_mod.DEFAULT_STATUS_LOG)
+    modules_root = Path(app.config.get("BF_MODULES_ROOT") or "/opt/bluefalcon")
     db_mod.init_db(db_path)
 
     bp = Blueprint(
@@ -75,31 +87,36 @@ def create_blueprint(app: Flask) -> Blueprint:
     def index():
         error = None
         if request.method == "POST":
-            new_user = (request.form.get("new_user") or "").strip()
-            new_pass = (request.form.get("new_pass") or "").strip()
+            new_user = (request.form.get("new_user") or "").strip() or db_mod.next_default_username(db_path)
+            new_pass = (request.form.get("new_pass") or "").strip() or "1234"
             try:
                 exp_days = max(0, int(request.form.get("exp_days") or 0))
             except ValueError:
                 exp_days = 0
 
-            try:
-                client = db_mod.add_client(
-                    new_user,
-                    new_pass,
-                    exp_days=exp_days,
-                    db_path=db_path,
-                    users_db_path=users_db_path,
-                )
-                if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
-                    subprocess.run(
-                        ["bash", str(CLIENT_OPS), "build_client", client["system_name"], client["password"]],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        check=False,
+            if not db_mod.VALID_NAME_RE.match(new_user):
+                error = "Invalid username. Use only letters, numbers, '-' or '_' (no spaces)."
+            elif ":" in new_pass or re.search(r"\s", new_pass):
+                error = "Invalid password. Spaces and ':' are not allowed."
+            else:
+                try:
+                    client = db_mod.add_client(
+                        new_user,
+                        new_pass,
+                        exp_days=exp_days,
+                        db_path=db_path,
+                        users_db_path=users_db_path,
                     )
-                return redirect(url_for("bf_openvpn.index"))
-            except ValueError as exc:
-                error = str(exc)
+                    if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
+                        subprocess.run(
+                            ["bash", str(CLIENT_OPS), "build_client", client["system_name"], client["password"]],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            check=False,
+                        )
+                    return redirect(url_for("bf_openvpn.index"))
+                except ValueError as exc:
+                    error = str(exc)
 
         ovpn_settings = db_mod.get_settings(db_path)
         clients = db_mod.list_clients(db_path)
@@ -109,6 +126,7 @@ def create_blueprint(app: Flask) -> Blueprint:
             ovpn=ovpn_settings,
             clients=clients,
             traffic=traffic,
+            default_username=db_mod.next_default_username(db_path),
             now_ts=int(time.time()),
             error=error,
         )
@@ -120,7 +138,8 @@ def create_blueprint(app: Flask) -> Blueprint:
         protocol = str(payload.get("protocol") or "udp").strip().lower()
         port_raw = str(payload.get("port") or "1194").strip()
         dns1 = str(payload.get("dns") or "1.1.1.1").strip()
-        dns2 = str(payload.get("dns2") or "8.8.8.8").strip()
+        dns2_raw = str(payload.get("dns2") if payload.get("dns2") is not None else "1.0.0.1").strip()
+        dns2 = "None" if (not dns2_raw or dns2_raw.lower() == "none") else dns2_raw
         conn_limit = str(payload.get("conn_limit") or "unlimited").strip().lower()
 
         if protocol not in {"udp", "tcp"}:
@@ -131,12 +150,29 @@ def create_blueprint(app: Flask) -> Blueprint:
                 raise ValueError
         except ValueError:
             return jsonify({"ok": False, "error": "Port must be between 1 and 65535."}), 400
+        if not _is_valid_ipv4(dns1):
+            return jsonify({"ok": False, "error": "Primary DNS must be a valid IPv4 address."}), 400
+        if dns2 != "None" and not _is_valid_ipv4(dns2):
+            return jsonify({"ok": False, "error": "Secondary DNS must be a valid IPv4 address or left blank."}), 400
         if conn_limit not in {"unlimited", "1"}:
             conn_limit = "unlimited"
 
+        cur = db_mod.get_settings(db_path)
+        ign_proto = cur.get("protocol") if cur.get("is_installed") == 1 else None
+        ign_port = cur.get("port") if cur.get("is_installed") == 1 else None
+        conflict = ports_mod.check_port_conflict(
+            protocol,
+            port,
+            modules_root=modules_root,
+            ignore_current_proto=ign_proto,
+            ignore_current_port=ign_port,
+        )
+        if conflict:
+            return jsonify({"ok": False, "error": conflict}), 409
+
         runner = current_app.extensions["bluefalcon"]["runner"]
         ok, msg = runner.start_command(
-            title=f"Deploy OpenVPN Server ({protocol.upper()} :{port})",
+            title=f"Configure OpenVPN Server ({protocol.upper()} :{port})",
             cmd=["bash", str(SETUP_SCRIPT), protocol, str(port), dns1, dns2, conn_limit],
             reload_panel_on_success=False,
         )
@@ -178,7 +214,7 @@ def create_blueprint(app: Flask) -> Blueprint:
     def api_revoke(system_name: str):
         client = db_mod.get_client(system_name, db_path=db_path)
         if not client:
-            return jsonify({"ok": False, "error": "Client not found."}), 404
+            return jsonify({"ok": False, "error": "User not found."}), 404
         svc_mod.kill_live_client(system_name)
         if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
             subprocess.run(

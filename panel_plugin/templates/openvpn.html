@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}OpenVPN | BlueFalcon Panel{% endblock %}
-{% block header_title %}OpenVPN Engine{% endblock %}
+{% block header_title %}OpenVPN{% endblock %}
 
 {% block content %}
 <div class="max-w-6xl space-y-6">
@@ -11,43 +11,98 @@
 
     {% if ovpn and ovpn.is_installed == 1 %}
     <!-- Top Settings Banner -->
-    <div class="bg-gradient-to-r from-[#1A2B4C] to-[#0B2559] rounded-2xl p-6 shadow-lg border border-[#2A3B6C] flex flex-wrap justify-between items-center gap-4 text-[#A8C7FA]">
-        <div class="flex flex-wrap items-center gap-8">
-            <div class="text-lg font-bold">Protocol: <span class="text-white">{{ ovpn.protocol | upper }}</span></div>
-            <div class="text-lg font-bold">Port: <span class="text-white font-mono">{{ ovpn.port }}</span></div>
-            <div class="text-lg font-bold">Max Users: <span class="text-white">{{ 'Limited (1)' if ovpn.conn_limit == '1' else 'Unlimited' }}</span></div>
+    <div class="bg-gradient-to-r from-[#1A2B4C] to-[#0B2559] rounded-2xl p-6 shadow-lg border border-[#2A3B6C] space-y-4 text-[#A8C7FA]">
+        <div class="flex flex-wrap justify-between items-center gap-4">
+            <div class="flex flex-wrap items-center gap-6">
+                <div class="text-base font-bold">Protocol: <span class="text-white">{{ ovpn.protocol | upper }}</span></div>
+                <div class="text-base font-bold">Port: <span class="text-white font-mono">{{ ovpn.port }}</span></div>
+                <div class="text-base font-bold">DNS: <span class="text-white font-mono">{{ ovpn.dns }}{% if ovpn.dns2 and ovpn.dns2 != 'None' %} / {{ ovpn.dns2 }}{% endif %}</span></div>
+                <div class="text-base font-bold">Max Users: <span class="text-white">{{ 'Limited (1)' if ovpn.conn_limit == '1' else 'Unlimited' }}</span></div>
+            </div>
+            <div class="flex flex-wrap gap-2.5">
+                <button type="button" onclick="toggleOvpnSettings()" class="px-4 py-2 rounded-xl bg-[#243B6B] hover:bg-[#2F4C87] text-white text-xs font-bold border border-[#3B5998] transition">OpenVPN Settings</button>
+                <button type="button" onclick="purgeOvpnEngine()" class="px-4 py-2 rounded-xl bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition">Remove OpenVPN</button>
+            </div>
         </div>
-        <button type="button" onclick="purgeOvpnEngine()" class="px-4 py-2 rounded-xl bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition">Remove OpenVPN Engine</button>
+
+        <!-- Collapsible Inline OpenVPN Settings Editor -->
+        <div id="ovpn-settings-panel" class="hidden pt-4 border-t border-[#2A3B6C]">
+            <p class="text-xs text-gray-300 mb-3">Changing Protocol, Port, DNS, or Connection Limit updates <code class="text-white">server.conf</code> and automatically rebuilds existing user <code class="text-white">.ovpn</code> files.</p>
+            <form id="ovpn-reconfig-form" onsubmit="submitOvpnConfig(event, 'reconfig')" class="space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-300 uppercase mb-1.5">Protocol</label>
+                        <select name="protocol" class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                            <option value="udp" {% if ovpn.protocol == 'udp' %}selected{% endif %}>UDP (Recommended)</option>
+                            <option value="tcp" {% if ovpn.protocol == 'tcp' %}selected{% endif %}>TCP</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-300 uppercase mb-1.5">Port (1–65535)</label>
+                        <input type="number" name="port" value="{{ ovpn.port }}" min="1" max="65535" required class="w-full px-3.5 py-2.5 rounded-xl font-mono text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-300 uppercase mb-1.5">DNS</label>
+                        <select id="reconfig-dns-preset" onchange="onDnsPresetChange('reconfig')" class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                            <option value="1.1.1.1|1.0.0.1" {% if ovpn.dns == '1.1.1.1' and ovpn.dns2 == '1.0.0.1' %}selected{% endif %}>Cloudflare (1.1.1.1 / 1.0.0.1)</option>
+                            <option value="8.8.8.8|8.8.4.4" {% if ovpn.dns == '8.8.8.8' and ovpn.dns2 == '8.8.4.4' %}selected{% endif %}>Google (8.8.8.8 / 8.8.4.4)</option>
+                            <option value="9.9.9.9|149.112.112.112" {% if ovpn.dns == '9.9.9.9' and ovpn.dns2 == '149.112.112.112' %}selected{% endif %}>Quad9 (9.9.9.9 / 149.112.112.112)</option>
+                            <option value="208.67.222.222|208.67.220.220" {% if ovpn.dns == '208.67.222.222' and ovpn.dns2 == '208.67.220.220' %}selected{% endif %}>OpenDNS (208.67.222.222 / 208.67.220.220)</option>
+                            <option value="94.140.14.14|94.140.15.15" {% if ovpn.dns == '94.140.14.14' and ovpn.dns2 == '94.140.15.15' %}selected{% endif %}>AdGuard (94.140.14.14 / 94.140.15.15)</option>
+                            <option value="custom" {% if (ovpn.dns ~ '|' ~ ovpn.dns2) not in ['1.1.1.1|1.0.0.1', '8.8.8.8|8.8.4.4', '9.9.9.9|149.112.112.112', '208.67.222.222|208.67.220.220', '94.140.14.14|94.140.15.15'] %}selected{% endif %}>Custom DNS</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-300 uppercase mb-1.5">Connection Limit</label>
+                        <select name="conn_limit" class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                            <option value="unlimited" {% if ovpn.conn_limit != '1' %}selected{% endif %}>Unlimited</option>
+                            <option value="1" {% if ovpn.conn_limit == '1' %}selected{% endif %}>Limited (1 Device / User)</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="w-full py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition h-[42px]">Save &amp; Apply</button>
+                </div>
+                <div id="reconfig-custom-dns" class="{% if (ovpn.dns ~ '|' ~ ovpn.dns2) in ['1.1.1.1|1.0.0.1', '8.8.8.8|8.8.4.4', '9.9.9.9|149.112.112.112', '208.67.222.222|208.67.220.220', '94.140.14.14|94.140.15.15'] %}hidden{% endif %} grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-300 mb-1">Primary DNS IP (Required)</label>
+                        <input id="reconfig-dns1" type="text" value="{{ ovpn.dns }}" placeholder="e.g. 1.1.1.1" class="w-full px-3.5 py-2 rounded-xl font-mono text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-300 mb-1">Secondary DNS IP (Optional)</label>
+                        <input id="reconfig-dns2" type="text" value="{{ '' if ovpn.dns2 == 'None' else ovpn.dns2 }}" placeholder="Leave blank to skip" class="w-full px-3.5 py-2 rounded-xl font-mono text-sm">
+                    </div>
+                </div>
+            </form>
+        </div>
     </div>
 
-    <!-- Inline Add Client Form -->
+    <!-- Inline Add User Form -->
     <div class="material-card p-6">
-        <h3 class="text-sm font-bold text-gray-100 mb-4">Add New Client</h3>
+        <h3 class="text-sm font-bold text-gray-100 mb-4">Add New User</h3>
         <form action="/openvpn/" method="POST" class="flex flex-col md:flex-row items-end gap-4">
             <div class="flex-1 w-full">
                 <label class="block text-xs font-semibold text-gray-400 mb-1.5">Username</label>
-                <input type="text" name="new_user" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+                <input type="text" name="new_user" value="{{ default_username }}" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" title="Letters, numbers, '-' or '_' (no spaces)" required class="w-full px-4 py-2.5 rounded-xl text-sm">
             </div>
             <div class="flex-1 w-full">
                 <label class="block text-xs font-semibold text-gray-400 mb-1.5">Password</label>
-                <input type="text" name="new_pass" required class="w-full px-4 py-2.5 rounded-xl text-sm">
+                <input type="text" name="new_pass" value="1234" required class="w-full px-4 py-2.5 rounded-xl text-sm">
             </div>
             <div class="w-full md:w-36">
                 <label class="block text-xs font-semibold text-gray-400 mb-1.5">Expiry Days</label>
                 <input type="number" name="exp_days" value="0" min="0" required class="w-full px-4 py-2.5 rounded-xl text-sm font-mono">
             </div>
-            <button type="submit" class="px-7 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition h-[42px] whitespace-nowrap">Add Client</button>
+            <button type="submit" class="px-7 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition h-[42px] whitespace-nowrap">Add User</button>
         </form>
     </div>
 
-    <!-- Sanaie Clients Table -->
+    <!-- Sanaie Users Table -->
     <div class="material-card overflow-hidden">
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-sm">
                 <thead>
                     <tr class="bg-[#1C1C1E] text-gray-400 text-xs font-bold uppercase tracking-wider border-b border-[#2C2C2E]">
                         <th class="py-4 px-5 w-10">#</th>
-                        <th class="py-4 px-5">Client</th>
+                        <th class="py-4 px-5">User</th>
                         <th class="py-4 px-5 text-center">Enabled</th>
                         <th class="py-4 px-5 text-center">Online</th>
                         <th class="py-4 px-5 text-right">Live Speed</th>
@@ -92,13 +147,13 @@
                             {% endif %}
                         </td>
                         <td class="py-3.5 px-5 text-right space-x-2 whitespace-nowrap">
-                            <a href="/openvpn/download/{{ c.system_name }}" class="px-3 py-1.5 rounded-lg bg-[#2C2C2E] hover:bg-[#3A3A3C] text-gray-200 text-xs font-bold border border-[#3A3A3C] transition">Config</a>
-                            <button type="button" onclick="revokeOvpnUser('{{ c.system_name }}')" class="px-3 py-1.5 rounded-lg bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition">Revoke</button>
+                            <a href="/openvpn/download/{{ c.system_name }}" class="px-3 py-1.5 rounded-lg bg-[#2C2C2E] hover:bg-[#3A3A3C] text-gray-200 text-xs font-bold border border-[#3A3A3C] transition">Download</a>
+                            <button type="button" onclick="revokeOvpnUser('{{ c.system_name }}')" class="px-3 py-1.5 rounded-lg bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition">Delete</button>
                         </td>
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="8" class="py-10 text-center text-sm text-gray-500">No OpenVPN clients yet. Create your first client above.</td>
+                        <td colspan="8" class="py-10 text-center text-sm text-gray-500">No OpenVPN users yet. Create your first user above.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -113,34 +168,49 @@
             <h2 class="text-lg font-bold text-gray-100">Deploy Dual-Stack OpenVPN Server</h2>
             <p class="text-sm text-gray-400 mt-1">Configures Easy-RSA PKI, IPv4 + IPv6 ULA routing, WARP-compatible NAT, <code class="text-[#A8C7FA]">multihome</code>, and <code class="text-[#A8C7FA]">mssfix 1240</code>.</p>
         </div>
-        <form id="ovpn-install-form" onsubmit="installOvpnEngine(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
-            <div>
-                <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Protocol</label>
-                <select name="protocol" class="w-full px-4 py-2.5 rounded-xl text-sm">
-                    <option value="udp" selected>UDP (Recommended)</option>
-                    <option value="tcp">TCP</option>
-                </select>
+        <form id="ovpn-install-form" onsubmit="submitOvpnConfig(event, 'install')" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+                <div>
+                    <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Protocol</label>
+                    <select name="protocol" class="w-full px-4 py-2.5 rounded-xl text-sm">
+                        <option value="udp" selected>UDP (Recommended)</option>
+                        <option value="tcp">TCP</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Port (1–65535)</label>
+                    <input type="number" name="port" value="1194" min="1" max="65535" required class="w-full px-4 py-2.5 rounded-xl font-mono text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">DNS</label>
+                    <select id="install-dns-preset" onchange="onDnsPresetChange('install')" class="w-full px-4 py-2.5 rounded-xl text-sm">
+                        <option value="1.1.1.1|1.0.0.1" selected>Cloudflare (1.1.1.1 / 1.0.0.1)</option>
+                        <option value="8.8.8.8|8.8.4.4">Google (8.8.8.8 / 8.8.4.4)</option>
+                        <option value="9.9.9.9|149.112.112.112">Quad9 (9.9.9.9 / 149.112.112.112)</option>
+                        <option value="208.67.222.222|208.67.220.220">OpenDNS (208.67.222.222 / 208.67.220.220)</option>
+                        <option value="94.140.14.14|94.140.15.15">AdGuard (94.140.14.14 / 94.140.15.15)</option>
+                        <option value="custom">Custom DNS</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Connection Limit</label>
+                    <select name="conn_limit" class="w-full px-4 py-2.5 rounded-xl text-sm">
+                        <option value="unlimited" selected>Unlimited</option>
+                        <option value="1">Limited (1 Device / User)</option>
+                    </select>
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition h-[42px]">Install OpenVPN</button>
             </div>
-            <div>
-                <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Port</label>
-                <input type="number" name="port" value="1194" min="1" max="65535" required class="w-full px-4 py-2.5 rounded-xl font-mono text-sm">
+            <div id="install-custom-dns" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 mb-1.5">Primary DNS IP (Required)</label>
+                    <input id="install-dns1" type="text" placeholder="e.g. 1.1.1.1" class="w-full px-4 py-2.5 rounded-xl font-mono text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 mb-1.5">Secondary DNS IP (Optional)</label>
+                    <input id="install-dns2" type="text" placeholder="Leave blank to skip" class="w-full px-4 py-2.5 rounded-xl font-mono text-sm">
+                </div>
             </div>
-            <div>
-                <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Primary DNS</label>
-                <select name="dns" class="w-full px-4 py-2.5 rounded-xl text-sm">
-                    <option value="1.1.1.1" selected>Cloudflare (1.1.1.1)</option>
-                    <option value="8.8.8.8">Google (8.8.8.8)</option>
-                    <option value="9.9.9.9">Quad9 (9.9.9.9)</option>
-                </select>
-            </div>
-            <div>
-                <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Max Users</label>
-                <select name="conn_limit" class="w-full px-4 py-2.5 rounded-xl text-sm">
-                    <option value="unlimited" selected>Unlimited</option>
-                    <option value="1">1 Device / Client</option>
-                </select>
-            </div>
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition h-[42px]">Install OpenVPN</button>
         </form>
     </div>
     {% endif %}
@@ -156,6 +226,18 @@
         el.classList.remove('hidden');
     }
 
+    function toggleOvpnSettings() {
+        const panel = document.getElementById('ovpn-settings-panel');
+        if (panel) panel.classList.toggle('hidden');
+    }
+
+    function onDnsPresetChange(prefix) {
+        const sel = document.getElementById(prefix + '-dns-preset');
+        const box = document.getElementById(prefix + '-custom-dns');
+        if (!sel || !box) return;
+        box.classList.toggle('hidden', sel.value !== 'custom');
+    }
+
     function fmtOvpnBytes(b) {
         if (!b || b <= 0) return '0 B';
         const u = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -163,25 +245,41 @@
         return (b / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2) + ' ' + u[i];
     }
 
-    async function installOvpnEngine(e) {
+    async function submitOvpnConfig(e, prefix) {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const body = Object.fromEntries(fd.entries());
+        const preset = document.getElementById(prefix + '-dns-preset').value;
+        if (preset === 'custom') {
+            body.dns = (document.getElementById(prefix + '-dns1').value || '').trim();
+            const d2 = (document.getElementById(prefix + '-dns2').value || '').trim();
+            body.dns2 = d2 || 'None';
+        } else {
+            const parts = preset.split('|');
+            body.dns = parts[0];
+            body.dns2 = parts[1] || 'None';
+        }
         const res = await fetch('/openvpn/api/install', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(Object.fromEntries(fd.entries()))
+            body: JSON.stringify(body)
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-            showOvpnAlert(data.error || data.message || 'Install failed.', true);
+            showOvpnAlert(data.error || data.message || 'Operation failed.', true);
             return;
         }
         if (typeof forceOpenTerminal === 'function') forceOpenTerminal();
-        showOvpnAlert('OpenVPN installation started — streaming live output below.', false);
+        showOvpnAlert(
+            prefix === 'reconfig'
+                ? 'Applying OpenVPN settings & rebuilding user configs — streaming live output below.'
+                : 'OpenVPN installation started — streaming live output below.',
+            false
+        );
     }
 
     async function purgeOvpnEngine() {
-        if (!confirm('Remove OpenVPN server, PKI certificates, and all client profiles?')) return;
+        if (!confirm('Remove OpenVPN server, PKI certificates, and all user profiles?')) return;
         const res = await fetch('/openvpn/api/purge', { method: 'POST' });
         const data = await res.json();
         if (!res.ok || !data.ok) {
@@ -189,7 +287,7 @@
             return;
         }
         if (typeof forceOpenTerminal === 'function') forceOpenTerminal();
-        showOvpnAlert('Removing OpenVPN server engine — watch Deployment Terminal below.', false);
+        showOvpnAlert('Removing OpenVPN server — watch Deployment Terminal below.', false);
     }
 
     async function toggleOvpnUser(sysName) {
@@ -207,13 +305,13 @@
     }
 
     async function revokeOvpnUser(sysName) {
-        if (!confirm(`Permanently revoke and delete client '${sysName}'?`)) return;
+        if (!confirm(`Permanently delete user '${sysName}'?`)) return;
         const res = await fetch(`/openvpn/api/revoke/${encodeURIComponent(sysName)}`, { method: 'POST' });
         const data = await res.json();
         if (res.ok && data.ok) {
             window.location.reload();
         } else {
-            showOvpnAlert(data.error || 'Revoke failed.', true);
+            showOvpnAlert(data.error || 'Delete failed.', true);
         }
     }
 

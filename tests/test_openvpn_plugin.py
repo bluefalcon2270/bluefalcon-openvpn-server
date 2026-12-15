@@ -137,9 +137,30 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     # Invalid install input rejected
     assert client.post("/openvpn/api/install", json={"protocol": "icmp", "port": 1194}).status_code == 400
     assert client.post("/openvpn/api/install", json={"protocol": "udp", "port": 99999}).status_code == 400
+    assert client.post("/openvpn/api/install", json={"protocol": "udp", "port": 1194, "dns": "not-an-ip"}).status_code == 400
 
-    # Simulate installed engine -> add client, toggle pause, revoke via API
+    # Cross-tool UDP port conflict with WireGuard returns HTTP 409
+    import sqlite3
+    wg_db = modules_root / "wireguard" / "data" / "wireguard.db"
+    wg_db.parent.mkdir(parents=True, exist_ok=True)
+    wconn = sqlite3.connect(str(wg_db))
+    wconn.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY, port INTEGER, is_installed INTEGER)")
+    wconn.execute("INSERT INTO settings (id, port, is_installed) VALUES (1, 51820, 1)")
+    wconn.commit()
+    wconn.close()
+    conflict_res = client.post("/openvpn/api/install", json={"protocol": "udp", "port": 51820, "dns": "1.1.1.1"})
+    assert conflict_res.status_code == 409
+    assert "WireGuard" in conflict_res.get_json()["error"]
+
+    # Simulate installed engine -> prefilled User1 default, add user, toggle pause, delete via API
     update_settings(ovpn_db, protocol="udp", port=1194, is_installed=1)
+    installed_page = client.get("/openvpn/")
+    assert installed_page.status_code == 200
+    assert b"Add New User" in installed_page.data
+    assert b'value="User1"' in installed_page.data
+    assert b'value="1234"' in installed_page.data
+    assert b"OpenVPN Settings" in installed_page.data
+
     add_res = client.post(
         "/openvpn/",
         data={"new_user": "Bob", "new_pass": "bobpass", "exp_days": "7"},

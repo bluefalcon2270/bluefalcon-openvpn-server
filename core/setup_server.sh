@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Dual-Stack Server Engine Installer
-# Version: v1.4
+# Version: v1.5
 # Usage: setup_server.sh [udp|tcp] [port] [dns1] [dns2] [unlimited|1]
 # ==============================================================================
 
@@ -39,9 +39,29 @@ if [[ ! "${PORT}" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
     exit 1
 fi
 DNS1="$(printf '%s' "${DNS1}" | tr -cd '0-9A-Fa-f.:')"
-DNS2="$(printf '%s' "${DNS2}" | tr -cd '0-9A-Fa-f.:')"
+if [[ -z "${DNS2}" || "${DNS2,,}" == "none" ]]; then
+    DNS2="None"
+else
+    DNS2="$(printf '%s' "${DNS2}" | tr -cd '0-9A-Fa-f.:')"
+    [[ -z "${DNS2}" ]] && DNS2="None"
+fi
 [[ -z "${DNS1}" ]] && DNS1="1.1.1.1"
 [[ "${CONN_LIMIT}" != "1" ]] && CONN_LIMIT="unlimited"
+
+# Cross-tool & live-socket port-conflict guard
+if command -v python3 >/dev/null 2>&1; then
+    CUR_INSTALLED="$(cd "${MODULE_DIR}" && python3 -m core.db get is_installed 2>/dev/null || echo '0')"
+    CUR_PROTO=""
+    CUR_PORT=""
+    if [[ "${CUR_INSTALLED}" == "1" ]]; then
+        CUR_PROTO="$(cd "${MODULE_DIR}" && python3 -m core.db get protocol 2>/dev/null || true)"
+        CUR_PORT="$(cd "${MODULE_DIR}" && python3 -m core.db get port 2>/dev/null || true)"
+    fi
+    if ! PORT_ERR="$(cd "${MODULE_DIR}" && python3 -m core.ports "${PROTOCOL}" "${PORT}" "${CUR_PROTO}" "${CUR_PORT}" 2>&1)"; then
+        echo -e "${RED}[✖] ${PORT_ERR}${NC}"
+        exit 1
+    fi
+fi
 
 echo -e "${CYAN}[*]${NC} Installing OpenVPN core packages..."
 export DEBIAN_FRONTEND=noninteractive

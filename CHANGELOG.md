@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.5] - 2026-12-15
+### Added
+- **Cross-Tool Port-Conflict Guard (`core/ports.py`):** Blocks picking a TCP or UDP port already used by SSH, BlueFalcon Web Panel, WireGuard, or any live listening socket across `install.sh`, `cli.sh`, `core/setup_server.sh`, and Web Panel `/openvpn/api/install` (returns HTTP `409`).
+- **Web Panel Parity:** Standardized all UI text to `User`, prefilled default usernames (`User1`, `User2`, ...) and default password (`1234`) with matching strict input validation, added all 6 DNS presets + Custom DNS (optional secondary), and added an inline **OpenVPN Settings** editor on the installed view.
+
+### Fixed
+- Fixed `core/setup_server.sh` DNS2 sanitization so `"None"` (when secondary DNS is skipped) is preserved cleanly instead of being stripped to `"e"`.
+
 ## [v1.4] - 2026-12-15
 ### Added
 - Added **2. Download Configs** to `OpenVPN User Manager` (`cli.sh` + `core/share_server.py`) launching a temporary tokenized Python HTTP server with automatic UFW port cleanup, listing unique download links for every user, and supporting single-user (`#`) or all-user (`A`) terminal QR codes.
