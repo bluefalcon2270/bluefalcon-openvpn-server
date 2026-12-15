@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.7] - 2026-12-15
+### Added
+- Added optional bulk initial-user creation in `install.sh` (`BF_BULK_USERS=1`, `BF_BULK_PREFIX`, `BF_BULK_PASS`, `BF_BULK_DAYS`, `BF_BULK_COUNT`) so enabling **Create Initial Users** in the Web Panel `+ Add Module` tab automatically provisions numbered users (`<Prefix>1..<Prefix>N`) and generates their `.ovpn` configs immediately after deployment.
+
 ## [v1.6] - 2026-12-15
 ### Added
 - **Web Panel OpenVPN Download QR Code:** Added a **`QR`** button beside every user generating a large, crisp SVG QR code (`up to 400×400px`) backed by a 10-minute cryptographic download token (`/openvpn/qr-dl/<token>`) + one-click Copy Link.

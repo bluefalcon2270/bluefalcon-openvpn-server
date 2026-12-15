@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Unified Installer
-# Version: v1.6
+# Version: v1.7
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -13,7 +13,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.6"
+readonly FALLBACK_VERSION="v1.7"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -324,6 +324,34 @@ main() {
                 "${BF_OVPN_DNS1:-1.1.1.1}" \
                 "${BF_OVPN_DNS2:-1.0.0.1}" \
                 "${BF_OVPN_LIMIT:-unlimited}" || return $?
+
+            if [[ "${BF_BULK_USERS:-0}" == "1" ]]; then
+                local b_prefix="${BF_BULK_PREFIX:-User}"
+                local b_pass="${BF_BULK_PASS:-123456}"
+                local b_days="${BF_BULK_DAYS:-30}"
+                local b_count="${BF_BULK_COUNT:-5}"
+                echo ""
+                echo -e "${CYAN}[*]${NC} Creating ${b_count} initial OpenVPN user(s) (${b_prefix}1..${b_prefix}${b_count}, ${b_days}d)..."
+                local i uname created
+                for (( i = 1; i <= b_count; i++ )); do
+                    uname="${b_prefix}${i}"
+                    created="$(cd "${INSTALL_DIR}" && python3 -c "
+import sys
+from core.db import add_client, get_client
+u, p, d = sys.argv[1], sys.argv[2], int(sys.argv[3])
+if get_client(u):
+    print('exists')
+else:
+    c = add_client(u, p, exp_days=d)
+    print(c['system_name'])
+" "${uname}" "${b_pass}" "${b_days}")" || continue
+                    if [[ "${created}" == "exists" ]]; then
+                        echo -e "  ${YELLOW}[!]${NC} Skipped '${uname}' (already exists)."
+                    else
+                        bash "${INSTALL_DIR}/core/client_ops.sh" build_client "${created}" "${b_pass}" || true
+                    fi
+                done
+            fi
         fi
         echo -e "${GREEN}[✔]${NC} BlueFalcon Server OpenVPN ($(get_local_version)) ready. Command: ${CYAN}bf-ovpn${NC}"
         return 0
