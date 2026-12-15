@@ -1,0 +1,159 @@
+"""Unit & end-to-end Panel Core integration tests for BlueFalcon Server OpenVPN."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PANEL_REPO = REPO_ROOT.parent / "15- BlueFalcon Server Panel"
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core.db import (  # noqa: E402
+    add_client,
+    add_client_traffic,
+    delete_client,
+    get_settings,
+    list_clients,
+    toggle_client_status,
+    update_settings,
+)
+from core.expiry import enforce_expiries  # noqa: E402
+from core.service import collect_client_traffic, parse_status_log  # noqa: E402
+
+
+def test_isolated_db_and_expiry_and_status_parser(tmp_path: Path):
+    db_path = tmp_path / "openvpn.db"
+    users_db = tmp_path / "users.db"
+
+    st = update_settings(db_path, protocol="udp", port=1194, is_installed=1)
+    assert st["protocol"] == "udp"
+    assert st["port"] == 1194
+    assert st["is_installed"] == 1
+
+    c1 = add_client("Alice", "secret1", exp_days=30, db_path=db_path, users_db_path=users_db)
+    assert c1["system_name"] == "Alice"
+    assert "Alice:secret1:" in users_db.read_text(encoding="utf-8")
+
+    # Toggle pause & resume
+    assert toggle_client_status("Alice", db_path=db_path, users_db_path=users_db) == "paused"
+    assert ":paused\n" in users_db.read_text(encoding="utf-8")
+    assert toggle_client_status("Alice", db_path=db_path, users_db_path=users_db) == "active"
+
+    # Traffic accumulation + live status.log v2 parsing
+    add_client_traffic("Alice", rx_bytes=1000, tx_bytes=2000, db_path=db_path)
+    status_log = tmp_path / "status.log"
+    status_log.write_text(
+        "HEADER,CLIENT_LIST,Common Name,Real Address,Virtual Address,Virtual IPv6 Address,Bytes Received,Bytes Sent,Connected Since\n"
+        "CLIENT_LIST,Alice,1.2.3.4:5555,10.8.0.2,fd42::2,500,1500,2026-12-15\n",
+        encoding="utf-8",
+    )
+    parsed = parse_status_log(status_log)
+    assert parsed["Alice"] == {"rx": 500, "tx": 1500}
+
+    traffic = collect_client_traffic(db_path=db_path, status_log=status_log)
+    assert traffic["Alice"]["online"] is True
+    assert traffic["Alice"]["down"] == 3500  # 2000 persisted TX + 1500 live TX
+    assert traffic["Alice"]["up"] == 1500    # 1000 persisted RX + 500 live RX
+
+    # Expiry enforcement removes expired client cleanly
+    c2 = add_client("ExpiredUser", "pw2", exp_days=0, db_path=db_path, users_db_path=users_db)
+    import sqlite3
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE clients SET exp_ts = 100 WHERE system_name = ?", (c2["system_name"],))
+    conn.commit()
+    conn.close()
+
+    removed = enforce_expiries(db_path=db_path, users_db_path=users_db, revoke_certs=False)
+    assert removed == ["ExpiredUser"]
+    assert [c["system_name"] for c in list_clients(db_path)] == ["Alice"]
+    assert delete_client("Alice", db_path=db_path, users_db_path=users_db) is True
+
+
+def test_manifest_is_valid():
+    manifest = json.loads(
+        (REPO_ROOT / "panel_plugin" / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["id"] == "openvpn"
+    assert manifest["url_prefix"] == "/openvpn"
+    assert manifest["shortcut"] == "bf-ovpn"
+
+
+@pytest.mark.skipif(
+    not (PANEL_REPO / "app" / "__init__.py").is_file(),
+    reason="Sibling 15- BlueFalcon Server Panel repo not present",
+)
+def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
+    if str(PANEL_REPO) not in sys.path:
+        sys.path.insert(0, str(PANEL_REPO))
+
+    from app import create_app
+
+    modules_root = tmp_path / "modules"
+    mod_dir = modules_root / "openvpn"
+    shutil.copytree(REPO_ROOT / "panel_plugin", mod_dir / "panel_plugin")
+    shutil.copytree(REPO_ROOT / "core", mod_dir / "core")
+    shutil.copy2(REPO_ROOT / "VERSION", mod_dir / "VERSION")
+
+    ovpn_db = tmp_path / "ovpn_data" / "openvpn.db"
+    users_db = tmp_path / "ovpn_data" / "users.db"
+    status_log = tmp_path / "ovpn_data" / "status.log"
+
+    panel_app = create_app(
+        {
+            "BF_DATA_DIR": tmp_path / "panel_data",
+            "BF_MODULES_ROOT": modules_root,
+            "BF_BIN_DIR": tmp_path / "bin",
+            "BF_CATALOG_FETCH_ENABLED": False,
+            "BF_OVPN_DB_PATH": ovpn_db,
+            "BF_OVPN_USERS_DB": users_db,
+            "BF_OVPN_STATUS_LOG": status_log,
+            "TESTING": True,
+        }
+    )
+
+    bf_ext = panel_app.extensions["bluefalcon"]
+    assert [p.id for p in bf_ext["loaded_plugins"]] == ["openvpn"]
+    assert bf_ext["failed_plugins"] == []
+
+    client = panel_app.test_client()
+    assert client.get("/openvpn/api/traffic").status_code == 401
+
+    client.post(
+        "/setup",
+        data={"username": "admin", "password": "password123", "confirm_password": "password123"},
+    )
+
+    # Not installed yet -> renders Install OpenVPN form
+    page = client.get("/openvpn/")
+    assert page.status_code == 200
+    assert b"Deploy Dual-Stack OpenVPN Server" in page.data
+
+    # Invalid install input rejected
+    assert client.post("/openvpn/api/install", json={"protocol": "icmp", "port": 1194}).status_code == 400
+    assert client.post("/openvpn/api/install", json={"protocol": "udp", "port": 99999}).status_code == 400
+
+    # Simulate installed engine -> add client, toggle pause, revoke via API
+    update_settings(ovpn_db, protocol="udp", port=1194, is_installed=1)
+    add_res = client.post(
+        "/openvpn/",
+        data={"new_user": "Bob", "new_pass": "bobpass", "exp_days": "7"},
+        follow_redirects=True,
+    )
+    assert add_res.status_code == 200
+    assert b"Bob" in add_res.data
+    assert b"Protocol:" in add_res.data
+
+    tog = client.post("/openvpn/api/toggle/Bob")
+    assert tog.status_code == 200
+    assert tog.get_json()["status"] == "paused"
+
+    rev = client.post("/openvpn/api/revoke/Bob")
+    assert rev.status_code == 200
+    assert rev.get_json()["ok"] is True
+    assert get_settings(ovpn_db)["is_installed"] == 1

@@ -1,0 +1,206 @@
+"""Drop-in Flask Blueprint for BlueFalcon Server OpenVPN."""
+
+from __future__ import annotations
+
+import importlib
+import subprocess
+import sys
+import time
+import types
+from pathlib import Path
+
+from flask import (
+    Blueprint,
+    Flask,
+    abort,
+    current_app,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+
+PLUGIN_DIR = Path(__file__).resolve().parent
+MODULE_DIR = PLUGIN_DIR.parent
+SETUP_SCRIPT = MODULE_DIR / "core" / "setup_server.sh"
+CLIENT_OPS = MODULE_DIR / "core" / "client_ops.sh"
+CONFIGS_DIR = MODULE_DIR / "configs"
+
+
+def _import_isolated_core():
+    """Load this module's core/ package under a unique namespace (zero cross-plugin collisions)."""
+    pkg_name = "bf_ovpn_core"
+    if pkg_name not in sys.modules:
+        pkg = types.ModuleType(pkg_name)
+        pkg.__path__ = [str(MODULE_DIR / "core")]  # type: ignore[attr-defined]
+        sys.modules[pkg_name] = pkg
+    db_mod = importlib.import_module(f"{pkg_name}.db")
+    svc_mod = importlib.import_module(f"{pkg_name}.service")
+    return db_mod, svc_mod
+
+
+def _format_bytes(num: int | float) -> str:
+    val = float(num or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if val < 1024 or unit == "TB":
+            return f"{val:.0f} {unit}" if unit == "B" else f"{val:.2f} {unit}"
+        val /= 1024
+    return "0 B"
+
+
+def create_blueprint(app: Flask) -> Blueprint:
+    bf_ext = app.extensions["bluefalcon"]
+    login_required = bf_ext["login_required"]
+    db_mod, svc_mod = _import_isolated_core()
+
+    db_path = Path(app.config.get("BF_OVPN_DB_PATH") or (MODULE_DIR / "data" / "openvpn.db"))
+    users_db_path = Path(app.config.get("BF_OVPN_USERS_DB") or db_mod.DEFAULT_USERS_DB)
+    status_log_path = Path(app.config.get("BF_OVPN_STATUS_LOG") or svc_mod.DEFAULT_STATUS_LOG)
+    db_mod.init_db(db_path)
+
+    bp = Blueprint(
+        "bf_openvpn",
+        __name__,
+        template_folder="templates",
+    )
+
+    @bp.app_template_filter("ovpn_bytes")
+    def _ovpn_bytes_filter(val: int | float) -> str:
+        return _format_bytes(val)
+
+    @bp.route("/", methods=["GET", "POST"])
+    @login_required
+    def index():
+        error = None
+        if request.method == "POST":
+            new_user = (request.form.get("new_user") or "").strip()
+            new_pass = (request.form.get("new_pass") or "").strip()
+            try:
+                exp_days = max(0, int(request.form.get("exp_days") or 0))
+            except ValueError:
+                exp_days = 0
+
+            try:
+                client = db_mod.add_client(
+                    new_user,
+                    new_pass,
+                    exp_days=exp_days,
+                    db_path=db_path,
+                    users_db_path=users_db_path,
+                )
+                if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
+                    subprocess.run(
+                        ["bash", str(CLIENT_OPS), "build_client", client["system_name"], client["password"]],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+                return redirect(url_for("bf_openvpn.index"))
+            except ValueError as exc:
+                error = str(exc)
+
+        ovpn_settings = db_mod.get_settings(db_path)
+        clients = db_mod.list_clients(db_path)
+        traffic = svc_mod.collect_client_traffic(db_path=db_path, status_log=status_log_path)
+        return render_template(
+            "openvpn.html",
+            ovpn=ovpn_settings,
+            clients=clients,
+            traffic=traffic,
+            now_ts=int(time.time()),
+            error=error,
+        )
+
+    @bp.route("/api/install", methods=["POST"])
+    @login_required
+    def api_install():
+        payload = request.get_json(silent=True) or request.form
+        protocol = str(payload.get("protocol") or "udp").strip().lower()
+        port_raw = str(payload.get("port") or "1194").strip()
+        dns1 = str(payload.get("dns") or "1.1.1.1").strip()
+        dns2 = str(payload.get("dns2") or "8.8.8.8").strip()
+        conn_limit = str(payload.get("conn_limit") or "unlimited").strip().lower()
+
+        if protocol not in {"udp", "tcp"}:
+            return jsonify({"ok": False, "error": "Protocol must be udp or tcp."}), 400
+        try:
+            port = int(port_raw)
+            if not (1 <= port <= 65535):
+                raise ValueError
+        except ValueError:
+            return jsonify({"ok": False, "error": "Port must be between 1 and 65535."}), 400
+        if conn_limit not in {"unlimited", "1"}:
+            conn_limit = "unlimited"
+
+        runner = current_app.extensions["bluefalcon"]["runner"]
+        ok, msg = runner.start_command(
+            title=f"Deploy OpenVPN Server ({protocol.upper()} :{port})",
+            cmd=["bash", str(SETUP_SCRIPT), protocol, str(port), dns1, dns2, conn_limit],
+            reload_panel_on_success=False,
+        )
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @bp.route("/api/purge", methods=["POST"])
+    @login_required
+    def api_purge():
+        runner = current_app.extensions["bluefalcon"]["runner"]
+        ok, msg = runner.start_command(
+            title="Remove OpenVPN Server Engine",
+            cmd=["bash", str(CLIENT_OPS), "purge_engine"],
+            reload_panel_on_success=False,
+        )
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @bp.route("/api/traffic")
+    @login_required
+    def api_traffic():
+        return jsonify(
+            svc_mod.collect_client_traffic(db_path=db_path, status_log=status_log_path)
+        )
+
+    @bp.route("/api/toggle/<system_name>", methods=["POST"])
+    @login_required
+    def api_toggle(system_name: str):
+        try:
+            new_status = db_mod.toggle_client_status(
+                system_name, db_path=db_path, users_db_path=users_db_path
+            )
+            if new_status == "paused":
+                svc_mod.kill_live_client(system_name)
+            return jsonify({"ok": True, "system_name": system_name, "status": new_status})
+        except KeyError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 404
+
+    @bp.route("/api/revoke/<system_name>", methods=["POST"])
+    @login_required
+    def api_revoke(system_name: str):
+        client = db_mod.get_client(system_name, db_path=db_path)
+        if not client:
+            return jsonify({"ok": False, "error": "Client not found."}), 404
+        svc_mod.kill_live_client(system_name)
+        if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
+            subprocess.run(
+                ["bash", str(CLIENT_OPS), "revoke_cert", system_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        db_mod.delete_client(system_name, db_path=db_path, users_db_path=users_db_path)
+        return jsonify({"ok": True})
+
+    @bp.route("/download/<system_name>")
+    @login_required
+    def download_config(system_name: str):
+        client = db_mod.get_client(system_name, db_path=db_path)
+        if not client:
+            abort(404)
+        cfg_file = CONFIGS_DIR / f"{client['system_name']}.ovpn"
+        if not cfg_file.is_file():
+            abort(404)
+        srv_name = svc_mod.get_server_display_name()
+        dl_name = f"{srv_name} - {client['display_name']}.ovpn"
+        return send_file(str(cfg_file), as_attachment=True, download_name=dl_name)
+
+    return bp

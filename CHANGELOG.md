@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.1] - 2026-12-15
+### Added
+- Built isolated SQLite database layer (`core/db.py`), live `status.log` traffic & speed parser with TCP management-socket session kill (`core/service.py`), and safe hourly expiry enforcer (`core/expiry.py`).
+- Built dual-stack OpenVPN server installer (`core/setup_server.sh`) with Easy-RSA v3.2.6 PKI, IPv6 ULA routing, WARP-compatible NAT, `multihome`, `mssfix 1240`, UFW rules, and client cert operations (`core/client_ops.sh`).
+- Built standalone `install.sh`, interactive `cli.sh` (`bf-ovpn` with Option 6 Web Panel delegation to `bf-panel`), and `uninstall.sh` with automatic `bluefalcon-panel` reload hooks.
+- Added drop-in `panel_plugin/` (`manifest.json`, `routes.py`, `templates/openvpn.html`) with Sanaie client table, iOS pause/resume switches, live per-client speeds, `ServerName - ClientName.ovpn` downloads, and deployment terminal streaming.
+- Added unit and end-to-end Panel integration tests (`tests/test_openvpn_plugin.py`).
+
 ## [v1.0] - 2026-12-15
 ### Added
 - Initial repository scaffold for **BlueFalcon Server OpenVPN** (Part of the [BlueFalcon Server Suite](https://github.com/bluefalcon2270/bluefalcon-server-suite)).
