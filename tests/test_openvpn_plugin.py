@@ -157,3 +157,44 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     assert rev.status_code == 200
     assert rev.get_json()["ok"] is True
     assert get_settings(ovpn_db)["is_installed"] == 1
+
+
+def test_share_server_downloads_and_rejects_bad_tokens(tmp_path: Path):
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from core.share_server import create_share_server
+
+    db_path = tmp_path / "openvpn.db"
+    users_db = tmp_path / "users.db"
+    cfg_dir = tmp_path / "configs"
+    cfg_dir.mkdir()
+    add_client("User1", "1234", db_path=db_path, users_db_path=users_db)
+    (cfg_dir / "User1.ovpn").write_bytes(b"client\ndev tun\n")
+
+    httpd, items = create_share_server(
+        configs_dir=cfg_dir,
+        host_ip="127.0.0.1",
+        server_name="TestNode",
+        db_path=db_path,
+        bind_host="127.0.0.1",
+        bind_port=0,
+    )
+    assert len(items) == 1
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        with opener.open(items[0]["url"], timeout=3) as resp:
+            assert resp.status == 200
+            assert resp.read() == b"client\ndev tun\n"
+            assert "TestNode - User1.ovpn" in resp.headers.get("Content-Disposition", "")
+
+        bad_url = f"http://127.0.0.1:{httpd.server_address[1]}/badtoken/User1.ovpn"
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            opener.open(bad_url, timeout=3)
+        assert exc.value.code == 404
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

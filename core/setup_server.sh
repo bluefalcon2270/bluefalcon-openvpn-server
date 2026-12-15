@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Dual-Stack Server Engine Installer
-# Version: v1.3
+# Version: v1.4
 # Usage: setup_server.sh [udp|tcp] [port] [dns1] [dns2] [unlimited|1]
 # ==============================================================================
 
@@ -48,7 +48,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections 2>/dev/null || true
 echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections 2>/dev/null || true
-apt-get install -y openvpn openssl iptables iptables-persistent iproute2 curl wget python3 sqlite3 cron
+apt-get install -y openvpn openssl iptables iptables-persistent iproute2 curl wget python3 sqlite3 cron qrencode
 
 mkdir -p "${EASYRSA_DIR}" "${CONFIGS_DIR}" "${MODULE_DIR}/data" /etc/openvpn/server/auth /var/log/openvpn
 

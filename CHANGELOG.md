@@ -1,5 +1,10 @@
 # Changelog
 
+## [v1.4] - 2026-12-15
+### Added
+- Added **2. Download Configs** to `OpenVPN User Manager` (`cli.sh` + `core/share_server.py`) launching a temporary tokenized Python HTTP server with automatic UFW port cleanup, listing unique download links for every user, and supporting single-user (`#`) or all-user (`A`) terminal QR codes.
+- Added `qrencode` to `core/setup_server.sh` dependencies and added automated HTTP download tests in `tests/test_openvpn_plugin.py`.
+
 ## [v1.3] - 2026-12-15
 ### Changed
 - Unified OpenVPN install and uninstall: `install.sh` guides through Protocol (UDP/TCP), Port (`1–65535`), 6 DNS presets (including Custom DNS with required primary and optional secondary), and Connection Limit, deploys OpenVPN immediately, and auto-opens `bf-ovpn`; `uninstall.sh` cleanly removes both server and CLI together.
