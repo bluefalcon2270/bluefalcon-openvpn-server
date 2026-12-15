@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Dual-Stack Server Engine Installer
-# Version: v1.1
+# Version: v1.3
 # Usage: setup_server.sh [udp|tcp] [port] [dns1] [dns2] [unlimited|1]
 # ==============================================================================
 
@@ -193,6 +193,19 @@ fi
 # Persist settings into isolated openvpn.db
 (cd "${MODULE_DIR}" && python3 -m core.db set-install "${PROTOCOL}" "${PORT}" "${DNS1}" "${DNS2}" "${CONN_LIMIT}" "${PUBLIC_IP}" 1)
 (cd "${MODULE_DIR}" && python3 -m core.db sync-auth)
+
+# Regenerate any existing user .ovpn files so Protocol/Port updates stay in sync
+REBUILT=0
+while IFS=$'\t' read -r existing_user existing_pass; do
+    [[ -z "${existing_user}" ]] && continue
+    bash "${SCRIPT_DIR}/client_ops.sh" build_client "${existing_user}" "${existing_pass}" >/dev/null 2>&1 || true
+    ((REBUILT++))
+done < <(cd "${MODULE_DIR}" && python3 -m core.db list-rebuild 2>/dev/null || true)
+
+if (( REBUILT > 0 )); then
+    echo -e "${CYAN}[i]${NC} Updated ${REBUILT} existing user .ovpn file(s) with current Protocol/Port."
+    echo -e "    Users must re-import their .ovpn config if Protocol or Port changed."
+fi
 
 systemctl enable openvpn-server@server >/dev/null 2>&1 || true
 systemctl restart openvpn-server@server

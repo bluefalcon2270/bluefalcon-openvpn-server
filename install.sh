@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BlueFalcon Server OpenVPN — Installer
-# Version: v1.2
+# BlueFalcon Server OpenVPN — Unified Installer
+# Version: v1.3
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -9,10 +9,11 @@
 set -uo pipefail
 
 readonly OVPN_REPO="https://github.com/bluefalcon2270/bluefalcon-server-openvpn.git"
+readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/bluefalcon-server-openvpn/main/VERSION"
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.2"
+readonly FALLBACK_VERSION="v1.3"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -31,12 +32,53 @@ restore_tty() {
     { stty sane </dev/tty; } 2>/dev/null || true
 }
 trap restore_tty EXIT
-trap 'restore_tty; echo -e "\n${YELLOW}[!] Installation cancelled.${NC}"; exit 130' INT TERM
+trap 'restore_tty; echo -e "\n${YELLOW}[!] Cancelled.${NC}"; exit 130' INT TERM
 
 if [[ "${EUID}" -ne 0 ]]; then
     echo -e "${RED}[✖] This installer must be run as root (use sudo or log in as root).${NC}"
     exit 1
 fi
+
+read_tty() {
+    local prompt="$1"
+    local __var="$2"
+    local input=""
+    if has_tty; then
+        read -rp "${prompt}" input </dev/tty || true
+    else
+        read -rp "${prompt}" input || true
+    fi
+    printf -v "${__var}" '%s' "${input}"
+}
+
+fetch_latest_version() {
+    local remote=""
+    if command -v curl >/dev/null 2>&1; then
+        remote="$(curl -fsSL --max-time 6 "${OVPN_VERSION_URL}" 2>/dev/null | tr -d '[:space:]' || true)"
+    fi
+    echo "${remote:-${FALLBACK_VERSION}}"
+}
+
+get_local_version() {
+    if [[ -f "${INSTALL_DIR}/VERSION" ]]; then
+        tr -d '[:space:]' < "${INSTALL_DIR}/VERSION"
+    else
+        echo ""
+    fi
+}
+
+is_valid_ipv4() {
+    local ip="$1"
+    [[ "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+    local IFS='.'
+    local -a octs=()
+    read -ra octs <<< "${ip}"
+    local o
+    for o in "${octs[@]}"; do
+        (( o >= 0 && o <= 255 )) || return 1
+    done
+    return 0
+}
 
 check_os() {
     if [[ ! -f /etc/os-release ]]; then
@@ -47,10 +89,9 @@ check_os() {
     . /etc/os-release
     if [[ "${ID:-}" == "ubuntu" && ("${VERSION_ID:-}" == "22.04" || "${VERSION_ID:-}" == "24.04") ]] || \
        [[ "${ID:-}" == "debian" && ("${VERSION_ID:-}" == "11" || "${VERSION_ID:-}" == "12" || "${VERSION_ID:-}" == "13") ]]; then
-        echo -e "${GREEN}[✔]${NC} Detected supported OS: ${BOLD}${PRETTY_NAME:-${ID} ${VERSION_ID}}${NC}"
+        echo -e "${GREEN}[✔]${NC} ${PRETTY_NAME:-${ID} ${VERSION_ID}}"
     else
-        echo -e "${YELLOW}[!] Warning: Officially supported systems are Ubuntu 22.04/24.04 and Debian 11/12/13.${NC}"
-        echo -e "${YELLOW}    Detected: ${PRETTY_NAME:-Unknown}. Continuing anyway...${NC}"
+        echo -e "${YELLOW}[!] Officially supported: Ubuntu 22.04/24.04 & Debian 11/12/13. Continuing...${NC}"
     fi
 }
 
@@ -60,26 +101,24 @@ install_deps() {
     command -v curl >/dev/null 2>&1 || missing+=("curl")
     command -v python3 >/dev/null 2>&1 || missing+=("python3")
     if (( ${#missing[@]} > 0 )); then
-        echo -e "${CYAN}[*]${NC} Installing required packages (${missing[*]})..."
+        echo -e "${CYAN}[*]${NC} Installing dependencies (${missing[*]})..."
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -y
         apt-get install -y "${missing[@]}"
     else
-        echo -e "${GREEN}[✔]${NC} Core dependencies (git, curl, python3) already installed."
+        echo -e "${GREEN}[✔]${NC} Core dependencies ready (git, curl, python3)."
     fi
 }
 
 sync_repo() {
     mkdir -p /opt/bluefalcon
     if [[ -d "${INSTALL_DIR}/.git" ]]; then
-        echo -e "${CYAN}[*]${NC} Existing BlueFalcon Server OpenVPN detected at ${INSTALL_DIR}. Updating..."
+        echo -e "${CYAN}[*]${NC} Updating ${INSTALL_DIR}..."
         git -C "${INSTALL_DIR}" fetch --all --prune
         git -C "${INSTALL_DIR}" reset --hard origin/main
     else
-        if [[ -d "${INSTALL_DIR}" ]]; then
-            rm -rf "${INSTALL_DIR}"
-        fi
-        echo -e "${CYAN}[*]${NC} Cloning BlueFalcon Server OpenVPN into ${INSTALL_DIR}..."
+        [[ -d "${INSTALL_DIR}" ]] && rm -rf "${INSTALL_DIR}"
+        echo -e "${CYAN}[*]${NC} Installing to ${INSTALL_DIR}..."
         git clone "${OVPN_REPO}" "${INSTALL_DIR}"
     fi
     mkdir -p "${INSTALL_DIR}/data" "${INSTALL_DIR}/configs"
@@ -99,41 +138,209 @@ configure_shortcuts_and_panel() {
     fi
 }
 
-main() {
-    echo ""
-    echo -e "${BOLD_BLUE}========================================================${NC}"
-    echo -e "${BOLD_BLUE}      🦅 BlueFalcon Server OpenVPN — Installer          ${NC}"
-    echo -e "${BOLD_BLUE}========================================================${NC}"
-    echo ""
+launch_cli() {
+    if [[ "${BF_NO_LAUNCH:-0}" == "1" || "${BF_NON_INTERACTIVE:-0}" == "1" ]]; then
+        return 0
+    fi
+    if has_tty; then
+        exec "${BIN_CMD}" </dev/tty
+    fi
+}
 
+collect_ovpn_config() {
+    local ver="$1"
+
+    # Step 1: Protocol
+    clear
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo ""
+    echo -e "  ${CYAN}1.${NC} UDP  (Faster & lower latency — Recommended)"
+    echo -e "  ${CYAN}2.${NC} TCP  (Better reliability behind strict firewalls)"
+    echo ""
+    local p_choice=""
+    while true; do
+        read_tty "Select OpenVPN Protocol [default: 1]: " p_choice
+        case "${p_choice:-1}" in
+            1|udp|UDP) CFG_PROTO="udp"; break ;;
+            2|tcp|TCP) CFG_PROTO="tcp"; break ;;
+            *) echo -e "${RED}[✖] Invalid option. Choose 1 (UDP) or 2 (TCP).${NC}" ;;
+        esac
+    done
+
+    # Step 2: Port (1-65535)
+    clear
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo ""
+    local port_in=""
+    while true; do
+        read_tty "Enter OpenVPN Port (1-65535) [default: 1194]: " port_in
+        port_in="${port_in:-1194}"
+        if [[ "${port_in}" =~ ^[0-9]+$ ]] && (( port_in >= 1 && port_in <= 65535 )); then
+            CFG_PORT="${port_in}"
+            break
+        fi
+        echo -e "${RED}[✖] Invalid port. Must be between 1 and 65535.${NC}"
+    done
+
+    # Step 3: DNS
+    clear
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo ""
+    echo -e "  ${CYAN}1.${NC} Cloudflare  (1.1.1.1 / 1.0.0.1)"
+    echo -e "  ${CYAN}2.${NC} Google      (8.8.8.8 / 8.8.4.4)"
+    echo -e "  ${CYAN}3.${NC} Quad9       (9.9.9.9 / 149.112.112.112)"
+    echo -e "  ${CYAN}4.${NC} OpenDNS     (208.67.222.222 / 208.67.220.220)"
+    echo -e "  ${CYAN}5.${NC} AdGuard     (94.140.14.14 / 94.140.15.15)"
+    echo -e "  ${CYAN}6.${NC} Custom DNS"
+    echo ""
+    local d_choice=""
+    while true; do
+        read_tty "Select DNS [default: 1]: " d_choice
+        case "${d_choice:-1}" in
+            1) CFG_DNS1="1.1.1.1"; CFG_DNS2="1.0.0.1"; break ;;
+            2) CFG_DNS1="8.8.8.8"; CFG_DNS2="8.8.4.4"; break ;;
+            3) CFG_DNS1="9.9.9.9"; CFG_DNS2="149.112.112.112"; break ;;
+            4) CFG_DNS1="208.67.222.222"; CFG_DNS2="208.67.220.220"; break ;;
+            5) CFG_DNS1="94.140.14.14"; CFG_DNS2="94.140.15.15"; break ;;
+            6)
+                echo ""
+                local c1="" c2=""
+                while true; do
+                    read_tty "Enter Primary DNS IP: " c1
+                    if is_valid_ipv4 "${c1}"; then
+                        CFG_DNS1="${c1}"
+                        break
+                    fi
+                    echo -e "${RED}[✖] Invalid IPv4 address.${NC}"
+                done
+                while true; do
+                    read_tty "Enter Secondary DNS IP [Enter to skip]: " c2
+                    if [[ -z "${c2}" ]]; then
+                        CFG_DNS2="None"
+                        break
+                    elif is_valid_ipv4 "${c2}"; then
+                        CFG_DNS2="${c2}"
+                        break
+                    fi
+                    echo -e "${RED}[✖] Invalid IPv4 address (or press Enter to skip).${NC}"
+                done
+                break
+                ;;
+            *) echo -e "${RED}[✖] Invalid option. Choose 1–6.${NC}" ;;
+        esac
+    done
+
+    # Step 4: Connection Limit
+    clear
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}==================================================${NC}"
+    echo ""
+    echo -e "  ${CYAN}1.${NC} Unlimited  (Each user can connect on unlimited devices)"
+    echo -e "  ${CYAN}2.${NC} Limited    (Each user can connect on 1 device at a time)"
+    echo ""
+    local l_choice=""
+    while true; do
+        read_tty "Select Connection Limit [default: 1]: " l_choice
+        case "${l_choice:-1}" in
+            1) CFG_LIMIT="unlimited"; break ;;
+            2) CFG_LIMIT="1"; break ;;
+            *) echo -e "${RED}[✖] Invalid option. Choose 1 or 2.${NC}" ;;
+        esac
+    done
+}
+
+main() {
+    local latest_ver local_ver is_installed=0
+    CFG_PROTO="" CFG_PORT="" CFG_DNS1="" CFG_DNS2="" CFG_LIMIT=""
+    latest_ver="$(fetch_latest_version)"
+    local_ver="$(get_local_version)"
+    if [[ -d "${INSTALL_DIR}/.git" && -x "${INSTALL_DIR}/cli.sh" ]]; then
+        is_installed=1
+    fi
+
+    # Non-interactive path (Web Panel + Store / Update Components)
+    if [[ "${BF_NON_INTERACTIVE:-0}" == "1" ]] || ! has_tty; then
+        check_os
+        install_deps
+        sync_repo
+        configure_shortcuts_and_panel
+        echo -e "${GREEN}[✔]${NC} BlueFalcon Server OpenVPN ($(get_local_version)) ready. Command: ${CYAN}bf-ovpn${NC}"
+        return 0
+    fi
+
+    if [[ "${is_installed}" -eq 1 ]]; then
+        # Case 1C: Already on latest version -> open Main Menu directly
+        if [[ -n "${local_ver}" && "${local_ver}" == "${latest_ver}" ]]; then
+            configure_shortcuts_and_panel
+            launch_cli
+            return 0
+        fi
+
+        # Case 1B: Newer version available
+        clear
+        echo -e "${BOLD_BLUE}==================================================${NC}"
+        echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${local_ver:-unknown})        ${NC}"
+        echo -e "${BOLD_BLUE}==================================================${NC}"
+        echo ""
+        echo -e "  Status          : ${GREEN}Already installed${NC}"
+        echo -e "  Current Version : ${BOLD}${local_ver:-unknown}${NC}"
+        echo -e "  Latest Version  : ${CYAN}${BOLD}${latest_ver}${NC}"
+        echo ""
+
+        local upd=""
+        read_tty "Update BlueFalcon Server OpenVPN to ${latest_ver}? [Y/n]: " upd
+        case "${upd:-Y}" in
+            [Nn]*)
+                launch_cli
+                return 0
+                ;;
+        esac
+    else
+        # Case 1A: Fresh unified install (CLI + OpenVPN server)
+        clear
+        echo -e "${BOLD_BLUE}==================================================${NC}"
+        echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${latest_ver})        ${NC}"
+        echo -e "${BOLD_BLUE}==================================================${NC}"
+        echo ""
+        echo -e "  Dual-Stack OpenVPN Server & User Manager"
+        echo -e "  Command : ${CYAN}bf-ovpn${NC}"
+        echo -e "  Path    : ${INSTALL_DIR}"
+        echo ""
+
+        local ans=""
+        read_tty "Install BlueFalcon Server OpenVPN (${latest_ver})? [Y/n]: " ans
+        case "${ans:-Y}" in
+            [Nn]*)
+                echo -e "\nCancelled."
+                exit 0
+                ;;
+        esac
+
+        collect_ovpn_config "${latest_ver}"
+    fi
+
+    echo ""
     check_os
     install_deps
     sync_repo
     configure_shortcuts_and_panel
 
-    local ver="${FALLBACK_VERSION}"
-    [[ -f "${INSTALL_DIR}/VERSION" ]] && ver="$(tr -d '[:space:]' < "${INSTALL_DIR}/VERSION")"
-
-    echo ""
-    echo -e "${GREEN}========================================================${NC}"
-    echo -e "${GREEN}  ✔ BlueFalcon Server OpenVPN (${ver}) installed!${NC}"
-    echo -e "${GREEN}========================================================${NC}"
-    echo -e "  Install path   : ${BOLD}${INSTALL_DIR}${NC}"
-    echo -e "  Global command : ${BOLD}${CYAN}bf-ovpn${NC}"
-    echo ""
-
-    if [[ "${BF_NO_LAUNCH:-0}" == "1" || "${BF_NON_INTERACTIVE:-0}" == "1" ]]; then
-        return 0
+    # Fresh interactive install deploys OpenVPN server immediately
+    if [[ "${is_installed}" -eq 0 && -n "${CFG_PROTO}" ]]; then
+        echo ""
+        bash "${INSTALL_DIR}/core/setup_server.sh" "${CFG_PROTO}" "${CFG_PORT}" "${CFG_DNS1}" "${CFG_DNS2}" "${CFG_LIMIT}" || true
     fi
 
-    if has_tty; then
-        local ans=""
-        read -rp "Launch BlueFalcon Server OpenVPN now? [Y/n]: " ans </dev/tty || true
-        case "${ans:-Y}" in
-            [Nn]*) echo -e "\nRun ${BOLD}${CYAN}bf-ovpn${NC} anytime.\n" ;;
-            *) exec "${BIN_CMD}" </dev/tty ;;
-        esac
-    fi
+    echo -e "\n${GREEN}[✔]${NC} BlueFalcon Server OpenVPN ($(get_local_version)) ready! Use '${CYAN}bf-ovpn${NC}' anytime."
+    sleep 1
+    launch_cli
 }
 
 main "$@"

@@ -18,7 +18,17 @@ DEFAULT_USERS_DB = Path(
     os.environ.get("BF_OVPN_USERS_DB", "/etc/openvpn/server/auth/users.db")
 )
 
-VALID_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
+VALID_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+
+
+def next_default_username(db_path: Path = DEFAULT_DB_PATH) -> str:
+    """Return the first unused default username: User1, User2, User3, ..."""
+    init_db(db_path)
+    existing = {c["system_name"].lower() for c in list_clients(db_path)}
+    idx = 1
+    while f"user{idx}" in existing:
+        idx += 1
+    return f"User{idx}"
 
 
 def sanitize_system_name(raw: str) -> str:
@@ -296,6 +306,16 @@ def _cli_main(argv: list[str]) -> int:
         return 0
     if cmd == "sync-auth":
         sync_auth_users_file()
+        return 0
+    if cmd == "next-user":
+        print(next_default_username())
+        return 0
+    if cmd == "count":
+        print(len(list_clients()))
+        return 0
+    if cmd == "list-rebuild":
+        for c in list_clients():
+            print(f"{c['system_name']}\t{c['password']}")
         return 0
     if cmd == "reset":
         reset_all_clients()

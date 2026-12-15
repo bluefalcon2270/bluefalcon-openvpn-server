@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.3] - 2026-12-15
+### Changed
+- Unified OpenVPN install and uninstall: `install.sh` guides through Protocol (UDP/TCP), Port (`1–65535`), 6 DNS presets (including Custom DNS with required primary and optional secondary), and Connection Limit, deploys OpenVPN immediately, and auto-opens `bf-ovpn`; `uninstall.sh` cleanly removes both server and CLI together.
+- Redesigned `bf-ovpn` (`cli.sh`) to the unified 50-char layout with `User Manager` (auto-defaulting `User1`, `User2`, ..., password default `1234`, input validation, row-number or username selection, and `Ctrl+C` canceling only the active sub-action).
+- Updated `core/setup_server.sh` to automatically regenerate all existing user `.ovpn` files when OpenVPN Settings (Protocol/Port) are changed.
+
 ## [v1.2] - 2026-12-15
 ### Fixed
 - Guarded `systemctl restart bluefalcon-panel` in `install.sh` and `uninstall.sh` with `BF_FROM_PANEL != 1` so installing or uninstalling from the Web Panel `+ Add Module` store completes cleanly with exit code `0` instead of receiving `SIGTERM` mid-script.
