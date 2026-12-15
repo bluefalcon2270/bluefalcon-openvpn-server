@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Standalone CLI (bf-ovpn)
-# Version: v1.5
+# Version: v1.6
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -16,7 +16,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 if [[ -f "${SCRIPT_DIR}/VERSION" ]]; then
     OVPN_VERSION="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
 else
-    OVPN_VERSION="v1.5"
+    OVPN_VERSION="v1.6"
 fi
 readonly OVPN_VERSION
 
@@ -368,6 +368,11 @@ sys.exit(1)
 
 # --- Sub-Screen: Download Configs (Temporary Tokenized HTTP + QR) ---
 menu_download_configs() {
+    if ! is_engine_installed; then
+        echo -e "\n${YELLOW}[!] OpenVPN server is not configured yet. Open Option 4 (OpenVPN Settings) first.${NC}"
+        pause_prompt
+        return 0
+    fi
     local manifest_file srv_pid="" share_port=""
     manifest_file="$(mktemp /tmp/bf-ovpn-share-XXXXXX.json)"
 
@@ -555,18 +560,16 @@ else:
         echo -e "${DIM}--------------------------------------------------${NC}"
         echo ""
         echo -e "  ${CYAN}1.${NC} Add User"
-        echo -e "  ${CYAN}2.${NC} Download Configs"
-        echo -e "  ${CYAN}3.${NC} Enable / Disable User"
-        echo -e "  ${CYAN}4.${NC} Delete User"
+        echo -e "  ${CYAN}2.${NC} Enable / Disable User"
+        echo -e "  ${CYAN}3.${NC} Delete User"
         echo -e "  ${CYAN}0.${NC} Back"
         echo ""
 
         local sub=""
-        read_tty "Select option [0-4]: " sub || return 0
+        read_tty "Select option [0-3]: " sub || return 0
         case "${sub}" in
             1) action_add_user ;;
-            2) menu_download_configs ;;
-            3)
+            2)
                 IN_ACTION=1
                 echo ""
                 local raw="" target=""
@@ -590,7 +593,7 @@ print(f'[✔] User {sys.argv[1]} is now {st}.')
 " "${target}")
                 pause_prompt
                 ;;
-            4)
+            3)
                 IN_ACTION=1
                 echo ""
                 local raw="" target="" conf=""
@@ -705,10 +708,11 @@ show_main_menu() {
     echo -e "${DIM}--------------------------------------------------${NC}"
     echo ""
     echo -e "  ${CYAN}1.${NC} User Manager"
-    echo -e "  ${CYAN}2.${NC} Start / Stop OpenVPN"
-    echo -e "  ${CYAN}3.${NC} OpenVPN Settings"
-    echo -e "  ${CYAN}4.${NC} Update OpenVPN"
-    echo -e "  ${CYAN}5.${NC} Uninstall OpenVPN"
+    echo -e "  ${CYAN}2.${NC} Download Configs"
+    echo -e "  ${CYAN}3.${NC} Start / Stop OpenVPN"
+    echo -e "  ${CYAN}4.${NC} OpenVPN Settings"
+    echo -e "  ${CYAN}5.${NC} Update OpenVPN"
+    echo -e "  ${CYAN}6.${NC} Uninstall OpenVPN"
     echo -e "  ${CYAN}0.${NC} Exit"
     echo ""
 }
@@ -747,13 +751,14 @@ main() {
         IN_ACTION=0
         show_main_menu
         local choice=""
-        read_tty "Select option [0-5]: " choice || exit 130
+        read_tty "Select option [0-6]: " choice || exit 130
         case "${choice}" in
             1) menu_user_manager ;;
-            2) toggle_openvpn_service ;;
-            3) menu_openvpn_settings ;;
-            4) menu_update_openvpn ;;
-            5)
+            2) menu_download_configs ;;
+            3) toggle_openvpn_service ;;
+            4) menu_openvpn_settings ;;
+            5) menu_update_openvpn ;;
+            6)
                 if [[ -x "${INSTALL_DIR}/uninstall.sh" ]]; then
                     if has_tty; then
                         bash "${INSTALL_DIR}/uninstall.sh" </dev/tty

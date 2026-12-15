@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon Server OpenVPN — Unified Installer
-# Version: v1.5
+# Version: v1.6
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -13,7 +13,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.5"
+readonly FALLBACK_VERSION="v1.6"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -316,6 +316,15 @@ main() {
         install_deps
         sync_repo
         configure_shortcuts_and_panel
+        if [[ "${BF_AUTO_SETUP:-0}" == "1" ]]; then
+            echo ""
+            bash "${INSTALL_DIR}/core/setup_server.sh" \
+                "${BF_OVPN_PROTO:-udp}" \
+                "${BF_OVPN_PORT:-1194}" \
+                "${BF_OVPN_DNS1:-1.1.1.1}" \
+                "${BF_OVPN_DNS2:-1.0.0.1}" \
+                "${BF_OVPN_LIMIT:-unlimited}" || return $?
+        fi
         echo -e "${GREEN}[✔]${NC} BlueFalcon Server OpenVPN ($(get_local_version)) ready. Command: ${CYAN}bf-ovpn${NC}"
         return 0
     fi

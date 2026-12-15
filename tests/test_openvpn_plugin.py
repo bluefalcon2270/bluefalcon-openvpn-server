@@ -103,6 +103,8 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     ovpn_db = tmp_path / "ovpn_data" / "openvpn.db"
     users_db = tmp_path / "ovpn_data" / "users.db"
     status_log = tmp_path / "ovpn_data" / "status.log"
+    configs_dir = tmp_path / "ovpn_configs"
+    configs_dir.mkdir()
 
     panel_app = create_app(
         {
@@ -113,6 +115,7 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
             "BF_OVPN_DB_PATH": ovpn_db,
             "BF_OVPN_USERS_DB": users_db,
             "BF_OVPN_STATUS_LOG": status_log,
+            "BF_OVPN_CONFIGS_DIR": configs_dir,
             "TESTING": True,
         }
     )
@@ -173,6 +176,18 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     tog = client.post("/openvpn/api/toggle/Bob")
     assert tog.status_code == 200
     assert tog.get_json()["status"] == "paused"
+
+    # QR info generates a short-lived tokenized download URL that serves the .ovpn without session cookie
+    (configs_dir / "Bob.ovpn").write_bytes(b"client\ndev tun\n")
+    qr_res = client.get("/openvpn/api/qr-info/Bob")
+    assert qr_res.status_code == 200
+    qr_url = qr_res.get_json()["url"]
+    token_path = qr_url.split("/openvpn/qr-dl/")[1]
+    anon_client = panel_app.test_client()
+    dl_res = anon_client.get(f"/openvpn/qr-dl/{token_path}")
+    assert dl_res.status_code == 200
+    assert dl_res.data == b"client\ndev tun\n"
+    assert anon_client.get("/openvpn/qr-dl/invalid-token").status_code == 404
 
     rev = client.post("/openvpn/api/revoke/Bob")
     assert rev.status_code == 200

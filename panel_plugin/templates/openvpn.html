@@ -146,7 +146,8 @@
                                 <span class="text-gray-300">{{ ((c.exp_ts - now_ts) / 86400) | round(1) }} Days</span>
                             {% endif %}
                         </td>
-                        <td class="py-3.5 px-5 text-right space-x-2 whitespace-nowrap">
+                        <td class="py-3.5 px-5 text-right space-x-1.5 whitespace-nowrap">
+                            <button type="button" onclick="openOvpnQrModal('{{ c.system_name }}', '{{ c.display_name }}')" class="px-3 py-1.5 rounded-lg bg-[#1A2B4C] hover:bg-[#233963] text-[#A8C7FA] text-xs font-bold transition">QR</button>
                             <a href="/openvpn/download/{{ c.system_name }}" class="px-3 py-1.5 rounded-lg bg-[#2C2C2E] hover:bg-[#3A3A3C] text-gray-200 text-xs font-bold border border-[#3A3A3C] transition">Download</a>
                             <button type="button" onclick="revokeOvpnUser('{{ c.system_name }}')" class="px-3 py-1.5 rounded-lg bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition">Delete</button>
                         </td>
@@ -158,6 +159,23 @@
                     {% endfor %}
                 </tbody>
             </table>
+        </div>
+    </div>
+
+    <!-- Large Download QR Modal -->
+    <div id="ovpn-qr-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4" onclick="closeOvpnQrModal()">
+        <div class="bg-[#1C1C1E] border border-[#2C2C2E] rounded-2xl max-w-lg w-full p-6 text-center space-y-4 shadow-2xl" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between">
+                <h3 id="ovpn-qr-title" class="text-lg font-bold text-white">Download Config QR</h3>
+                <button type="button" onclick="closeOvpnQrModal()" class="text-gray-400 hover:text-white text-xl leading-none px-2">&times;</button>
+            </div>
+            <p class="text-xs text-gray-400">Scan with your phone camera to download the <code class="text-[#A8C7FA]">.ovpn</code> file directly (link expires in 10 minutes).</p>
+            <div id="ovpn-qr-body" class="bg-white p-5 rounded-2xl mx-auto flex items-center justify-center overflow-hidden" style="width: min(78vw, 400px); height: min(78vw, 400px);"></div>
+            <div class="flex items-center gap-2">
+                <input id="ovpn-qr-url" type="text" readonly class="flex-1 px-3 py-2 rounded-xl font-mono text-xs text-gray-300">
+                <button type="button" onclick="copyOvpnQrUrl()" class="px-4 py-2 rounded-xl bg-[#1A2B4C] hover:bg-[#233963] text-[#A8C7FA] text-xs font-bold shrink-0">Copy Link</button>
+            </div>
+            <button type="button" onclick="closeOvpnQrModal()" class="w-full py-2.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-white font-bold text-sm transition">Close</button>
         </div>
     </div>
 
@@ -313,6 +331,55 @@
         } else {
             showOvpnAlert(data.error || 'Delete failed.', true);
         }
+    }
+
+    async function openOvpnQrModal(sysName, displayName) {
+        const modal = document.getElementById('ovpn-qr-modal');
+        const title = document.getElementById('ovpn-qr-title');
+        const body = document.getElementById('ovpn-qr-body');
+        const urlInput = document.getElementById('ovpn-qr-url');
+        title.textContent = displayName + ' — Download QR';
+        urlInput.value = '';
+        body.innerHTML = '<span class="text-sm text-gray-500">Generating QR...</span>';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        try {
+            const res = await fetch(`/openvpn/api/qr-info/${encodeURIComponent(sysName)}`);
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                body.innerHTML = `<span class="text-sm text-red-600 p-4">${data.error || 'QR unavailable'}</span>`;
+                return;
+            }
+            urlInput.value = data.url || '';
+            if (data.svg) {
+                body.innerHTML = data.svg;
+                const svgEl = body.querySelector('svg');
+                if (svgEl) {
+                    svgEl.style.width = '100%';
+                    svgEl.style.height = '100%';
+                    svgEl.setAttribute('shape-rendering', 'crispEdges');
+                }
+            } else {
+                body.innerHTML = '<span class="text-sm text-gray-700 p-4">qrencode not installed on host — use the Copy Link button below.</span>';
+            }
+        } catch (_) {
+            body.innerHTML = '<span class="text-sm text-red-600 p-4">Failed to load QR</span>';
+        }
+    }
+
+    function closeOvpnQrModal() {
+        const modal = document.getElementById('ovpn-qr-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    async function copyOvpnQrUrl() {
+        const url = document.getElementById('ovpn-qr-url').value;
+        if (!url) return;
+        try {
+            await navigator.clipboard.writeText(url);
+            showOvpnAlert('Download link copied to clipboard.', false);
+        } catch (_) {}
     }
 
     {% if ovpn and ovpn.is_installed == 1 %}

@@ -5,8 +5,11 @@ from __future__ import annotations
 import importlib
 import ipaddress
 import re
+import secrets
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import types
 from pathlib import Path
@@ -52,6 +55,25 @@ def _is_valid_ipv4(val: str) -> bool:
         return False
 
 
+def _generate_qr_svg(content: str) -> str | None:
+    if not shutil.which("qrencode"):
+        return None
+    try:
+        res = subprocess.run(
+            ["qrencode", "-t", "SVG", "-m", "2", "--inline", "-o", "-"],
+            input=content,
+            text=True,
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if res.returncode == 0 and "<svg" in (res.stdout or ""):
+            return res.stdout
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def _format_bytes(num: int | float) -> str:
     val = float(num or 0)
     for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -69,8 +91,12 @@ def create_blueprint(app: Flask) -> Blueprint:
     db_path = Path(app.config.get("BF_OVPN_DB_PATH") or (MODULE_DIR / "data" / "openvpn.db"))
     users_db_path = Path(app.config.get("BF_OVPN_USERS_DB") or db_mod.DEFAULT_USERS_DB)
     status_log_path = Path(app.config.get("BF_OVPN_STATUS_LOG") or svc_mod.DEFAULT_STATUS_LOG)
+    configs_dir = Path(app.config.get("BF_OVPN_CONFIGS_DIR") or CONFIGS_DIR)
     modules_root = Path(app.config.get("BF_MODULES_ROOT") or "/opt/bluefalcon")
     db_mod.init_db(db_path)
+
+    qr_tokens_lock = threading.Lock()
+    qr_tokens: dict[str, tuple[str, float]] = {}
 
     bp = Blueprint(
         "bf_openvpn",
@@ -226,13 +252,57 @@ def create_blueprint(app: Flask) -> Blueprint:
         db_mod.delete_client(system_name, db_path=db_path, users_db_path=users_db_path)
         return jsonify({"ok": True})
 
+    @bp.route("/api/qr-info/<system_name>")
+    @login_required
+    def api_qr_info(system_name: str):
+        client = db_mod.get_client(system_name, db_path=db_path)
+        if not client:
+            return jsonify({"ok": False, "error": "User not found."}), 404
+        cfg_file = configs_dir / f"{client['system_name']}.ovpn"
+        if not cfg_file.is_file():
+            return jsonify({"ok": False, "error": "Config file (.ovpn) not found for this user."}), 404
+
+        now = time.time()
+        token = secrets.token_urlsafe(12)
+        expires_in = 600
+        with qr_tokens_lock:
+            expired = [t for t, (_, exp) in qr_tokens.items() if exp < now]
+            for t in expired:
+                qr_tokens.pop(t, None)
+            qr_tokens[token] = (client["system_name"], now + expires_in)
+
+        base_url = request.url_root.rstrip("/")
+        dl_url = f"{base_url}/openvpn/qr-dl/{token}"
+        svg = _generate_qr_svg(dl_url)
+        return jsonify({"ok": True, "url": dl_url, "svg": svg, "expires_in": expires_in})
+
+    @bp.route("/qr-dl/<token>")
+    def qr_download_config(token: str):
+        now = time.time()
+        with qr_tokens_lock:
+            entry = qr_tokens.get(token)
+            if not entry or entry[1] < now:
+                qr_tokens.pop(token, None)
+                abort(404)
+            sys_name = entry[0]
+
+        client = db_mod.get_client(sys_name, db_path=db_path)
+        if not client:
+            abort(404)
+        cfg_file = configs_dir / f"{client['system_name']}.ovpn"
+        if not cfg_file.is_file():
+            abort(404)
+        srv_name = svc_mod.get_server_display_name()
+        dl_name = f"{srv_name} - {client['display_name']}.ovpn"
+        return send_file(str(cfg_file), as_attachment=True, download_name=dl_name)
+
     @bp.route("/download/<system_name>")
     @login_required
     def download_config(system_name: str):
         client = db_mod.get_client(system_name, db_path=db_path)
         if not client:
             abort(404)
-        cfg_file = CONFIGS_DIR / f"{client['system_name']}.ovpn"
+        cfg_file = configs_dir / f"{client['system_name']}.ovpn"
         if not cfg_file.is_file():
             abort(404)
         srv_name = svc_mod.get_server_display_name()

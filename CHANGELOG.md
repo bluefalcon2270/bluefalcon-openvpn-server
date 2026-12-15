@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.6] - 2026-12-15
+### Added
+- **Web Panel OpenVPN Download QR Code:** Added a **`QR`** button beside every user generating a large, crisp SVG QR code (`up to 400×400px`) backed by a 10-minute cryptographic download token (`/openvpn/qr-dl/<token>`) + one-click Copy Link.
+- **One-Step Web Panel Install:** `install.sh` honors `BF_AUTO_SETUP=1` (`BF_OVPN_PROTO`, `BF_OVPN_PORT`, `BF_OVPN_DNS1`, `BF_OVPN_DNS2`, `BF_OVPN_LIMIT`) so installing from the Panel `+ Add Module` modal deploys OpenVPN immediately in one step.
+
+### Changed
+- Moved **2. Download Configs** to the `bf-ovpn` Main Menu (`cli.sh`) and simplified `OpenVPN User Manager` to `1. Add User`, `2. Enable / Disable User`, `3. Delete User`.
+
 ## [v1.5] - 2026-12-15
 ### Added
 - **Cross-Tool Port-Conflict Guard (`core/ports.py`):** Blocks picking a TCP or UDP port already used by SSH, BlueFalcon Web Panel, WireGuard, or any live listening socket across `install.sh`, `cli.sh`, `core/setup_server.sh`, and Web Panel `/openvpn/api/install` (returns HTTP `409`).
