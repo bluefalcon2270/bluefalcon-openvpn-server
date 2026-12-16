@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.10] - 2026-12-16
+### Added
+- **AmneziaWG UDP Port-Conflict Guard (`core/ports.py`):** Checks `/opt/bluefalcon/amneziawg/data/amneziawg.db` so OpenVPN UDP port selection never collides with BlueFalcon Server AmneziaWG.
+
 ## [v1.9] - 2026-12-15
 ### Added
 - **3X-UI / Server Xray Port-Conflict Guard (`core/ports.py` & `install.sh`):** Checks `/etc/x-ui/x-ui.db` (`webPort` + active inbounds) so OpenVPN TCP/UDP port selection never collides with 3X-UI or active Xray inbounds.
