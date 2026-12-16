@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -141,9 +142,27 @@ def check_port_conflict(
     return None
 
 
+def pick_random_free_port(
+    protocol: str = "udp",
+    modules_root: Path = Path("/opt/bluefalcon"),
+) -> int:
+    """Pick a random free high port in [10000, 60000] avoiding all BlueFalcon services & sockets."""
+    for _ in range(120):
+        cand = 10000 + secrets.randbelow(50001)
+        if 51820 <= cand <= 51830:
+            continue
+        if check_port_conflict(protocol, cand, modules_root=modules_root) is None:
+            return cand
+    return 47891
+
+
 def _cli_main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[1].strip().lower() == "random":
+        proto = argv[2] if len(argv) > 2 else "udp"
+        print(pick_random_free_port(proto))
+        return 0
     if len(argv) < 3:
-        print("Usage: python3 -m core.ports <udp|tcp> <port> [ignore_proto] [ignore_port]")
+        print("Usage: python3 -m core.ports <udp|tcp|random> <port|proto> [ignore_proto] [ignore_port]")
         return 2
     proto = argv[1].strip().lower()
     try:

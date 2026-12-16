@@ -39,7 +39,10 @@
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-gray-300 uppercase mb-1.5">Port (1–65535)</label>
-                        <input type="number" name="port" value="{{ ovpn.port }}" min="1" max="65535" required class="w-full px-3.5 py-2.5 rounded-xl font-mono text-sm">
+                        <div class="flex gap-1.5">
+                            <input id="ovpn-reconfig-port" type="number" name="port" value="{{ ovpn.port }}" min="1" max="65535" required class="w-full px-3.5 py-2.5 rounded-xl font-mono text-sm">
+                            <button type="button" onclick="rollOvpnPort('ovpn-reconfig-port')" title="Pick a random port" class="px-3 py-2.5 rounded-xl bg-[#243B6B] hover:bg-[#2F4C87] text-white text-sm font-bold shrink-0">↻</button>
+                        </div>
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-gray-300 uppercase mb-1.5">DNS</label>
@@ -197,7 +200,10 @@
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">Port (1–65535)</label>
-                    <input type="number" name="port" value="1194" min="1" max="65535" required class="w-full px-4 py-2.5 rounded-xl font-mono text-sm">
+                    <div class="flex gap-1.5">
+                        <input id="ovpn-install-port" type="number" name="port" value="{{ suggested_port }}" min="1" max="65535" required class="w-full px-4 py-2.5 rounded-xl font-mono text-sm">
+                        <button type="button" onclick="rollOvpnPort('ovpn-install-port')" title="Pick another random port" class="px-3 py-2.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] border border-[#3A3A3C] text-gray-200 text-sm font-bold shrink-0">↻</button>
+                    </div>
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-gray-400 uppercase mb-1.5">DNS</label>
@@ -235,6 +241,13 @@
 </div>
 
 <script>
+    function rollOvpnPort(id) {
+        let p = 10000 + Math.floor(Math.random() * 50000);
+        if (p >= 51820 && p <= 51830) p += 100;
+        const el = document.getElementById(id);
+        if (el) el.value = p;
+    }
+
     function showOvpnAlert(msg, isError) {
         const el = document.getElementById('ovpn-alert');
         el.textContent = msg;

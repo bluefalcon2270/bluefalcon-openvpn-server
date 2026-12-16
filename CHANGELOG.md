@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.11] - 2026-12-16
+### Changed
+- **Random Free Port Default (`core/ports.py`, `install.sh`, `panel_plugin/routes.py`, `panel_plugin/templates/openvpn.html`):** Pre-fills a real conflict-free random port (`10000–60000`) with a `↻` re-roll button instead of fixed `1194` (still editable to `1194`, `443`, `53`, or any custom port).
+
 ## [v1.10] - 2026-12-16
 ### Added
 - **AmneziaWG UDP Port-Conflict Guard (`core/ports.py`):** Checks `/opt/bluefalcon/amneziawg/data/amneziawg.db` so OpenVPN UDP port selection never collides with BlueFalcon Server AmneziaWG.

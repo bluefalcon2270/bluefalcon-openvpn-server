@@ -147,9 +147,15 @@ def create_blueprint(app: Flask) -> Blueprint:
         ovpn_settings = db_mod.get_settings(db_path)
         clients = db_mod.list_clients(db_path)
         traffic = svc_mod.collect_client_traffic(db_path=db_path, status_log=status_log_path)
+        suggested_port = (
+            ovpn_settings.get("port")
+            if ovpn_settings.get("is_installed") == 1
+            else ports_mod.pick_random_free_port("udp", modules_root=modules_root)
+        )
         return render_template(
             "openvpn.html",
             ovpn=ovpn_settings,
+            suggested_port=suggested_port,
             clients=clients,
             traffic=traffic,
             default_username=db_mod.next_default_username(db_path),
