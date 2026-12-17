@@ -195,6 +195,15 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     assert rev.get_json()["ok"] is True
     assert get_settings(ovpn_db)["is_installed"] == 1
 
+    # Bulk create creates multiple sequentially numbered users
+    bulk = client.post(
+        "/openvpn/api/clients/bulk",
+        json={"prefix": "Team", "password": "secret", "count": 3, "exp_days": 30},
+    )
+    assert bulk.status_code == 200
+    bdata = bulk.get_json()
+    assert bdata["ok"] is True and bdata["created"] == ["Team1", "Team2", "Team3"]
+
 
 def test_share_server_downloads_and_rejects_bad_tokens(tmp_path: Path):
     import threading

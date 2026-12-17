@@ -1,5 +1,12 @@
 # Changelog
 
+## [v1.17] - 2026-12-17
+### Added
+- **Service Start/Stop & Bulk User Creation API (`core/service.py`, `panel_plugin/routes.py`):** Added live `openvpn-server@server` status detection, `POST /openvpn/api/service`, and `POST /openvpn/api/clients/bulk` to batch-create 1–100 users anytime after installation.
+
+### Changed
+- **Unified Living Status Pill, Settings Popup & `+ Add Users` Popup (`panel_plugin/templates/openvpn.html`):** Combined service status and Start/Stop into one pulsing pill beside a `⚙` Settings modal (including Danger Zone `Remove OpenVPN`), and replaced the permanent inline Add User box with a `+ Add Users` popup supporting both Single and Bulk creation.
+
 ## [v1.16] - 2026-12-17
 ### Changed
 - **Mobile-Polished Top Card & Action Buttons (`panel_plugin/templates/openvpn.html`):** Anchored `ⓘ` cleanly in the mobile card header above the 2-column `.bf-meta-strip` stat grid, wired `OpenVPN Settings` and `Remove OpenVPN` into the global `.bf-action-bar` previewer, and made `Add User` full-width centered on mobile.

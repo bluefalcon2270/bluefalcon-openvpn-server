@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import sqlite3
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -21,6 +23,34 @@ PANEL_DB_PATH = Path(
 
 _speed_lock = threading.Lock()
 _prev_client_bytes: dict[str, tuple[float, int, int]] = {}
+
+
+def is_service_running(interface: str = "tun0") -> bool:
+    """Return True if openvpn-server@server systemd unit or tun0 interface is active."""
+    if shutil.which("systemctl"):
+        try:
+            r = subprocess.run(
+                ["systemctl", "is-active", "--quiet", "openvpn-server@server"],
+                timeout=3,
+                check=False,
+            )
+            if r.returncode == 0:
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+    if shutil.which("ip"):
+        try:
+            r = subprocess.run(
+                ["ip", "link", "show", interface],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
+            )
+            return r.returncode == 0
+        except Exception:  # noqa: BLE001
+            pass
+    return False
 
 
 def get_server_display_name() -> str:

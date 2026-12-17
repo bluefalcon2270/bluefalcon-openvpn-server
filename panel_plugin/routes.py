@@ -147,6 +147,9 @@ def create_blueprint(app: Flask) -> Blueprint:
         ovpn_settings = db_mod.get_settings(db_path)
         clients = db_mod.list_clients(db_path)
         traffic = svc_mod.collect_client_traffic(db_path=db_path, status_log=status_log_path)
+        ovpn_running = (
+            svc_mod.is_service_running() if ovpn_settings.get("is_installed") == 1 else False
+        )
         suggested_port = (
             ovpn_settings.get("port")
             if ovpn_settings.get("is_installed") == 1
@@ -155,6 +158,7 @@ def create_blueprint(app: Flask) -> Blueprint:
         return render_template(
             "openvpn.html",
             ovpn=ovpn_settings,
+            ovpn_running=ovpn_running,
             suggested_port=suggested_port,
             clients=clients,
             traffic=traffic,
@@ -209,6 +213,74 @@ def create_blueprint(app: Flask) -> Blueprint:
             reload_panel_on_success=False,
         )
         return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @bp.route("/api/service", methods=["POST"])
+    @login_required
+    def api_service():
+        payload = request.get_json(silent=True) or {}
+        action = str(payload.get("action") or "toggle").strip().lower()
+        if action not in {"start", "stop", "restart", "toggle"}:
+            return jsonify({"ok": False, "error": "Invalid service action."}), 400
+        if action == "toggle":
+            action = "stop" if svc_mod.is_service_running() else "start"
+        runner = current_app.extensions["bluefalcon"]["runner"]
+        ok, msg = runner.start_command(
+            title=f"{action.capitalize()} OpenVPN (tun0)",
+            cmd=["systemctl", action, "openvpn-server@server"],
+            reload_panel_on_success=False,
+        )
+        return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+    @bp.route("/api/clients/bulk", methods=["POST"])
+    @login_required
+    def api_clients_bulk():
+        payload = request.get_json(silent=True) or request.form
+        prefix = str(payload.get("prefix") or "User").strip()
+        password = str(payload.get("password") or "123456").strip()
+        if not db_mod.VALID_NAME_RE.match(prefix):
+            return jsonify({"ok": False, "error": "Invalid prefix. Use only letters, numbers, '-' or '_'."}), 400
+        if not password or ":" in password or re.search(r"\s", password):
+            return jsonify({"ok": False, "error": "Invalid password. Spaces and ':' are not allowed."}), 400
+        try:
+            count = int(payload.get("count") or 5)
+            if not (1 <= count <= 100):
+                raise ValueError
+        except ValueError:
+            return jsonify({"ok": False, "error": "Count must be between 1 and 100."}), 400
+        try:
+            exp_days = max(0, min(3650, int(payload.get("exp_days") or 0)))
+        except ValueError:
+            exp_days = 0
+
+        existing = {c["system_name"].lower() for c in db_mod.list_clients(db_path)}
+        created: list[str] = []
+        idx = 1
+        while len(created) < count and idx < 10000:
+            cand = f"{prefix}{idx}"
+            idx += 1
+            if cand.lower() in existing:
+                continue
+            try:
+                client = db_mod.add_client(
+                    cand,
+                    password,
+                    exp_days=exp_days,
+                    db_path=db_path,
+                    users_db_path=users_db_path,
+                )
+            except ValueError:
+                continue
+            existing.add(client["system_name"].lower())
+            if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
+                subprocess.run(
+                    ["bash", str(CLIENT_OPS), "build_client", client["system_name"], client["password"]],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            created.append(client["system_name"])
+
+        return jsonify({"ok": True, "created": created, "count": len(created)})
 
     @bp.route("/api/purge", methods=["POST"])
     @login_required
