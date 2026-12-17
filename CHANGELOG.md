@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.15] - 2026-12-17
+### Added
+- **Hide/Show Password Eye Icon (`panel_plugin/templates/openvpn.html`):** Enabled the panel-wide inside-box hide/show password eye toggle on the Add User password input.
+
 ## [v1.14] - 2026-12-17
 ### Changed
 - **Grouped Top Summary Chips & Full-Width Layout (`panel_plugin/templates/openvpn.html`):** Separated `Protocol`, `Port`, `DNS`, and `Max Users` into distinct `.bf-meta-chip` pills inside a full-width glass header card and moved the settings helper note into a clean `ⓘ` info popover.
