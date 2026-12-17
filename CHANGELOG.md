@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.16] - 2026-12-17
+### Changed
+- **Mobile-Polished Top Card & Action Buttons (`panel_plugin/templates/openvpn.html`):** Anchored `ⓘ` cleanly in the mobile card header above the 2-column `.bf-meta-strip` stat grid, wired `OpenVPN Settings` and `Remove OpenVPN` into the global `.bf-action-bar` previewer, and made `Add User` full-width centered on mobile.
+
 ## [v1.15] - 2026-12-17
 ### Added
 - **Hide/Show Password Eye Icon (`panel_plugin/templates/openvpn.html`):** Enabled the panel-wide inside-box hide/show password eye toggle on the Add User password input.
