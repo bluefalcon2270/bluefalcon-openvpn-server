@@ -1,5 +1,9 @@
 # Changelog
 
+## [v1.21] - 2026-12-17
+### Changed
+- **Local Workspace Layout:** Updated `.agents/AGENTS.md` and `tests/test_openvpn_plugin.py` sibling `Panel` path to match `d:\Dev\Github\BlueFalcon\10- Server Suite\`.
+
 ## [v1.20] - 2026-12-17
 ### Added
 - **Multi-Select & Bulk Actions (`panel_plugin/routes.py`, `openvpn.html`):** Added row checkboxes, select-all toggle, `Actions` glass dropdown menu, and `POST /openvpn/api/clients/batch` supporting Enable, Disable, Add Traffic (+GB), Set Traffic Limit, Set Expiry (Days), Reset Traffic, and Delete Selected.

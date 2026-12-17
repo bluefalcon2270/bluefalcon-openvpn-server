@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-PANEL_REPO = REPO_ROOT.parent / "15- BlueFalcon Server Panel"
+PANEL_REPO = REPO_ROOT.parent / "Panel"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -103,7 +103,7 @@ def test_manifest_is_valid():
 
 @pytest.mark.skipif(
     not (PANEL_REPO / "app" / "__init__.py").is_file(),
-    reason="Sibling 15- BlueFalcon Server Panel repo not present",
+    reason="Sibling Panel repo not present",
 )
 def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     if str(PANEL_REPO) not in sys.path:
