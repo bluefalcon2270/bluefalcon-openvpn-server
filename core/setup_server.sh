@@ -204,10 +204,10 @@ fi
 
 netfilter-persistent save >/dev/null 2>&1 || true
 
-# Hourly expiry enforcement cron
+# 1-minute expiry & data-limit enforcement cron
 if command -v crontab >/dev/null 2>&1; then
     (crontab -l 2>/dev/null | grep -v "bluefalcon/openvpn" || true; \
-     echo "0 * * * * cd ${MODULE_DIR} && python3 -m core.expiry >/dev/null 2>&1") | crontab -
+     echo "* * * * * cd ${MODULE_DIR} && python3 -m core.expiry >/dev/null 2>&1") | crontab -
 fi
 
 # Persist settings into isolated openvpn.db

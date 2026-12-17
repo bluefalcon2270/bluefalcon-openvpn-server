@@ -46,6 +46,32 @@ def get_connection(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
     return conn
 
 
+BYTES_PER_GIB = 1024 ** 3
+
+
+def gb_to_bytes(gb: float | int | str | None) -> int:
+    try:
+        val = float(gb if gb not in (None, "") else 0)
+    except (TypeError, ValueError):
+        return 0
+    if val <= 0:
+        return 0
+    return int(round(val * BYTES_PER_GIB))
+
+
+def _ensure_client_columns(conn: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(clients)").fetchall()}
+    migrations = [
+        ("data_limit_bytes", "INTEGER NOT NULL DEFAULT 0"),
+        ("live_rx", "INTEGER NOT NULL DEFAULT 0"),
+        ("live_tx", "INTEGER NOT NULL DEFAULT 0"),
+        ("pause_reason", "TEXT NOT NULL DEFAULT ''"),
+    ]
+    for col, ddl in migrations:
+        if col not in cols:
+            conn.execute(f"ALTER TABLE clients ADD COLUMN {col} {ddl}")
+
+
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
     conn = get_connection(db_path)
     try:
@@ -75,10 +101,15 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
                 exp_ts INTEGER NOT NULL DEFAULT 0,
                 rx INTEGER NOT NULL DEFAULT 0,
                 tx INTEGER NOT NULL DEFAULT 0,
+                data_limit_bytes INTEGER NOT NULL DEFAULT 0,
+                live_rx INTEGER NOT NULL DEFAULT 0,
+                live_tx INTEGER NOT NULL DEFAULT 0,
+                pause_reason TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL DEFAULT 0
             )
             """
         )
+        _ensure_client_columns(conn)
         conn.commit()
     finally:
         conn.close()
@@ -138,33 +169,35 @@ def add_client(
     display_name: str,
     password: str,
     exp_days: int = 0,
+    data_limit_gb: float | int = 0,
     db_path: Path = DEFAULT_DB_PATH,
     users_db_path: Path = DEFAULT_USERS_DB,
 ) -> dict[str, Any]:
     init_db(db_path)
     clean_display = display_name.strip()
     if not clean_display:
-        raise ValueError("Client username is required.")
+        raise ValueError("Username is required.")
     clean_pw = password.strip().replace(":", "").replace("\n", "").replace("\r", "")
     if not clean_pw:
-        raise ValueError("Client password is required (colons are not permitted).")
+        raise ValueError("Password is required (colons are not permitted).")
 
     sys_name = sanitize_system_name(clean_display)
     now = int(time.time())
     exp_ts = now + (int(exp_days) * 86400) if int(exp_days) > 0 else 0
+    limit_bytes = gb_to_bytes(data_limit_gb)
 
     conn = get_connection(db_path)
     try:
         conn.execute(
             """
-            INSERT INTO clients (system_name, display_name, password, status, exp_ts, rx, tx, created_at)
-            VALUES (?, ?, ?, 'active', ?, 0, 0, ?)
+            INSERT INTO clients (system_name, display_name, password, status, exp_ts, rx, tx, data_limit_bytes, live_rx, live_tx, pause_reason, created_at)
+            VALUES (?, ?, ?, 'active', ?, 0, 0, ?, 0, 0, '', ?)
             """,
-            (sys_name, clean_display, clean_pw, exp_ts, now),
+            (sys_name, clean_display, clean_pw, exp_ts, limit_bytes, now),
         )
         conn.commit()
     except sqlite3.IntegrityError as exc:
-        raise ValueError(f"Client '{sys_name}' already exists.") from exc
+        raise ValueError(f"User '{sys_name}' already exists.") from exc
     finally:
         conn.close()
 
@@ -172,6 +205,31 @@ def add_client(
     client = get_client(sys_name, db_path)
     assert client is not None
     return client
+
+
+def set_client_status(
+    system_name: str,
+    status: str,
+    pause_reason: str = "",
+    db_path: Path = DEFAULT_DB_PATH,
+    users_db_path: Path = DEFAULT_USERS_DB,
+) -> str:
+    init_db(db_path)
+    clean_status = "paused" if status == "paused" else "active"
+    reason = pause_reason if clean_status == "paused" else ""
+    conn = get_connection(db_path)
+    try:
+        cur = conn.execute(
+            "UPDATE clients SET status = ?, pause_reason = ? WHERE system_name = ?",
+            (clean_status, reason, system_name),
+        )
+        if cur.rowcount == 0:
+            raise KeyError(f"User '{system_name}' not found.")
+        conn.commit()
+    finally:
+        conn.close()
+    sync_auth_users_file(db_path, users_db_path)
+    return clean_status
 
 
 def toggle_client_status(
@@ -186,11 +244,12 @@ def toggle_client_status(
             "SELECT status FROM clients WHERE system_name = ?", (system_name,)
         ).fetchone()
         if not row:
-            raise KeyError(f"Client '{system_name}' not found.")
+            raise KeyError(f"User '{system_name}' not found.")
         new_status = "paused" if row["status"] != "paused" else "active"
+        reason = "manual" if new_status == "paused" else ""
         conn.execute(
-            "UPDATE clients SET status = ? WHERE system_name = ?",
-            (new_status, system_name),
+            "UPDATE clients SET status = ?, pause_reason = ? WHERE system_name = ?",
+            (new_status, reason, system_name),
         )
         conn.commit()
     finally:
@@ -198,6 +257,115 @@ def toggle_client_status(
 
     sync_auth_users_file(db_path, users_db_path)
     return new_status
+
+
+def update_client_limits(
+    system_name: str,
+    data_limit_gb: float | int | None = None,
+    exp_days: int | None = None,
+    db_path: Path = DEFAULT_DB_PATH,
+    users_db_path: Path = DEFAULT_USERS_DB,
+) -> dict[str, Any]:
+    """Update a user's traffic quota (GB, 0=unlimited) and/or expiry (days from now, 0=unlimited)."""
+    init_db(db_path)
+    client = get_client(system_name, db_path)
+    if not client:
+        raise KeyError(f"User '{system_name}' not found.")
+    new_limit = int(client.get("data_limit_bytes") or 0)
+    new_exp = int(client.get("exp_ts") or 0)
+    if data_limit_gb is not None:
+        new_limit = gb_to_bytes(data_limit_gb)
+    if exp_days is not None:
+        d = max(0, int(exp_days))
+        new_exp = (int(time.time()) + d * 86400) if d > 0 else 0
+
+    reason = str(client.get("pause_reason") or "")
+    used = int(client.get("rx") or 0) + int(client.get("tx") or 0)
+    if reason == "quota" and (new_limit == 0 or used < new_limit):
+        reason = ""
+    if reason == "expired" and (new_exp == 0 or new_exp > int(time.time())):
+        reason = ""
+
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            "UPDATE clients SET data_limit_bytes = ?, exp_ts = ?, pause_reason = ? WHERE system_name = ?",
+            (new_limit, new_exp, reason, system_name),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    sync_auth_users_file(db_path, users_db_path)
+    updated = get_client(system_name, db_path)
+    assert updated is not None
+    return updated
+
+
+def reset_client_traffic(
+    system_name: str,
+    cur_live_rx: int = 0,
+    cur_live_tx: int = 0,
+    db_path: Path = DEFAULT_DB_PATH,
+) -> bool:
+    """Zero a user's accumulated traffic while snapshotting current live counters so active sessions aren't broken."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            "SELECT pause_reason FROM clients WHERE system_name = ?", (system_name,)
+        ).fetchone()
+        if not row:
+            return False
+        new_reason = "" if row["pause_reason"] == "quota" else row["pause_reason"]
+        conn.execute(
+            "UPDATE clients SET rx = 0, tx = 0, live_rx = ?, live_tx = ?, pause_reason = ? WHERE system_name = ?",
+            (max(0, int(cur_live_rx)), max(0, int(cur_live_tx)), new_reason, system_name),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def checkpoint_client_traffic(
+    system_name: str,
+    cur_live_rx: int | None,
+    cur_live_tx: int | None,
+    db_path: Path = DEFAULT_DB_PATH,
+) -> tuple[int, int]:
+    """Fold uncheckpointed live session delta into rx/tx and return (new_rx, new_tx)."""
+    init_db(db_path)
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            "SELECT rx, tx, live_rx, live_tx FROM clients WHERE system_name = ?",
+            (system_name,),
+        ).fetchone()
+        if not row:
+            return 0, 0
+        rx, tx = int(row["rx"] or 0), int(row["tx"] or 0)
+        last_rx, last_tx = int(row["live_rx"] or 0), int(row["live_tx"] or 0)
+        if cur_live_rx is None or cur_live_tx is None:
+            if last_rx != 0 or last_tx != 0:
+                conn.execute(
+                    "UPDATE clients SET live_rx = 0, live_tx = 0 WHERE system_name = ?",
+                    (system_name,),
+                )
+                conn.commit()
+            return rx, tx
+        c_rx, c_tx = max(0, int(cur_live_rx)), max(0, int(cur_live_tx))
+        d_rx = (c_rx - last_rx) if c_rx >= last_rx else c_rx
+        d_tx = (c_tx - last_tx) if c_tx >= last_tx else c_tx
+        new_rx, new_tx = rx + d_rx, tx + d_tx
+        if d_rx > 0 or d_tx > 0 or c_rx != last_rx or c_tx != last_tx:
+            conn.execute(
+                "UPDATE clients SET rx = ?, tx = ?, live_rx = ?, live_tx = ? WHERE system_name = ?",
+                (new_rx, new_tx, c_rx, c_tx, system_name),
+            )
+            conn.commit()
+        return new_rx, new_tx
+    finally:
+        conn.close()
 
 
 def delete_client(
@@ -224,12 +392,24 @@ def delete_client(
 def add_client_traffic(
     system_name: str, rx_bytes: int, tx_bytes: int, db_path: Path = DEFAULT_DB_PATH
 ) -> None:
+    """Fold final disconnect session bytes without double-counting already-checkpointed live bytes."""
     init_db(db_path)
+    rx_b = max(0, int(rx_bytes))
+    tx_b = max(0, int(tx_bytes))
     conn = get_connection(db_path)
     try:
+        row = conn.execute(
+            "SELECT live_rx, live_tx FROM clients WHERE system_name = ?",
+            (system_name,),
+        ).fetchone()
+        if not row:
+            return
+        last_rx, last_tx = int(row["live_rx"] or 0), int(row["live_tx"] or 0)
+        d_rx = (rx_b - last_rx) if (last_rx > 0 and rx_b >= last_rx) else (0 if last_rx > 0 else rx_b)
+        d_tx = (tx_b - last_tx) if (last_tx > 0 and tx_b >= last_tx) else (0 if last_tx > 0 else tx_b)
         conn.execute(
-            "UPDATE clients SET rx = rx + ?, tx = tx + ? WHERE system_name = ?",
-            (max(0, int(rx_bytes)), max(0, int(tx_bytes)), system_name),
+            "UPDATE clients SET rx = rx + ?, tx = tx + ?, live_rx = 0, live_tx = 0 WHERE system_name = ?",
+            (d_rx, d_tx, system_name),
         )
         conn.commit()
     finally:

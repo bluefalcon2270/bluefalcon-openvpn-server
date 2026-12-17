@@ -18,9 +18,12 @@ from core.db import (  # noqa: E402
     add_client,
     add_client_traffic,
     delete_client,
+    get_client,
     get_settings,
     list_clients,
+    reset_client_traffic,
     toggle_client_status,
+    update_client_limits,
     update_settings,
 )
 from core.expiry import enforce_expiries  # noqa: E402
@@ -61,17 +64,31 @@ def test_isolated_db_and_expiry_and_status_parser(tmp_path: Path):
     assert traffic["Alice"]["down"] == 3500  # 2000 persisted TX + 1500 live TX
     assert traffic["Alice"]["up"] == 1500    # 1000 persisted RX + 500 live RX
 
-    # Expiry enforcement removes expired client cleanly
-    c2 = add_client("ExpiredUser", "pw2", exp_days=0, db_path=db_path, users_db_path=users_db)
+    # Expiry & data-limit enforcement pauses expired/over-quota users (3X-UI style)
+    c2 = add_client("ExpiredUser", "pw2", exp_days=0, data_limit_gb=0, db_path=db_path, users_db_path=users_db)
+    c3 = add_client("QuotaUser", "pw3", exp_days=0, data_limit_gb=1, db_path=db_path, users_db_path=users_db)
     import sqlite3
     conn = sqlite3.connect(str(db_path))
     conn.execute("UPDATE clients SET exp_ts = 100 WHERE system_name = ?", (c2["system_name"],))
+    conn.execute("UPDATE clients SET rx = ? WHERE system_name = ?", (2 * 1024**3, c3["system_name"]))
     conn.commit()
     conn.close()
 
-    removed = enforce_expiries(db_path=db_path, users_db_path=users_db, revoke_certs=False)
-    assert removed == ["ExpiredUser"]
-    assert [c["system_name"] for c in list_clients(db_path)] == ["Alice"]
+    paused = enforce_expiries(db_path=db_path, users_db_path=users_db, status_log=tmp_path / "empty.log", revoke_certs=False)
+    assert set(paused) == {"ExpiredUser", "QuotaUser"}
+    assert get_client("ExpiredUser", db_path)["status"] == "paused"
+    assert get_client("ExpiredUser", db_path)["pause_reason"] == "expired"
+    assert get_client("QuotaUser", db_path)["status"] == "paused"
+    assert get_client("QuotaUser", db_path)["pause_reason"] == "quota"
+
+    # Update limits & reset traffic clear pause_reason cleanly
+    assert reset_client_traffic("QuotaUser", cur_live_rx=100, cur_live_tx=200, db_path=db_path) is True
+    q_after = get_client("QuotaUser", db_path)
+    assert q_after["rx"] == 0 and q_after["tx"] == 0 and q_after["pause_reason"] == ""
+    upd = update_client_limits("ExpiredUser", data_limit_gb=50, exp_days=30, db_path=db_path, users_db_path=users_db)
+    assert upd["data_limit_bytes"] == 50 * 1024**3
+    assert upd["pause_reason"] == ""
+
     assert delete_client("Alice", db_path=db_path, users_db_path=users_db) is True
 
 
@@ -160,6 +177,9 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     installed_page = client.get("/openvpn/")
     assert installed_page.status_code == 200
     assert b"Add New User" in installed_page.data
+    assert b"ovpn-bulk-toggle" in installed_page.data
+    assert b"bf-card-row-head" in installed_page.data
+    assert b"Users (0)" in installed_page.data
     assert b'value="User1"' in installed_page.data
     assert b'value="1234"' in installed_page.data
     assert b"OpenVPN Settings" in installed_page.data
@@ -177,6 +197,12 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     tog = client.post("/openvpn/api/toggle/Bob")
     assert tog.status_code == 200
     assert tog.get_json()["status"] == "paused"
+
+    lim_res = client.post("/openvpn/api/clients/Bob/limits", json={"data_limit_gb": 25, "exp_days": 14})
+    assert lim_res.status_code == 200
+    assert lim_res.get_json()["user"]["data_limit_bytes"] == 25 * 1024**3
+    rst_res = client.post("/openvpn/api/clients/Bob/reset-traffic")
+    assert rst_res.status_code == 200
 
     # QR info generates a short-lived tokenized download URL that serves the .ovpn without session cookie
     (configs_dir / "Bob.ovpn").write_bytes(b"client\ndev tun\n")

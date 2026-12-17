@@ -119,6 +119,10 @@ def create_blueprint(app: Flask) -> Blueprint:
                 exp_days = max(0, int(request.form.get("exp_days") or 0))
             except ValueError:
                 exp_days = 0
+            try:
+                data_limit_gb = max(0.0, float(request.form.get("data_limit_gb") or 0))
+            except ValueError:
+                data_limit_gb = 0.0
 
             if not db_mod.VALID_NAME_RE.match(new_user):
                 error = "Invalid username. Use only letters, numbers, '-' or '_' (no spaces)."
@@ -130,6 +134,7 @@ def create_blueprint(app: Flask) -> Blueprint:
                         new_user,
                         new_pass,
                         exp_days=exp_days,
+                        data_limit_gb=data_limit_gb,
                         db_path=db_path,
                         users_db_path=users_db_path,
                     )
@@ -251,6 +256,10 @@ def create_blueprint(app: Flask) -> Blueprint:
             exp_days = max(0, min(3650, int(payload.get("exp_days") or 0)))
         except ValueError:
             exp_days = 0
+        try:
+            data_limit_gb = max(0.0, min(1_000_000.0, float(payload.get("data_limit_gb") or 0)))
+        except ValueError:
+            data_limit_gb = 0.0
 
         existing = {c["system_name"].lower() for c in db_mod.list_clients(db_path)}
         created: list[str] = []
@@ -265,6 +274,7 @@ def create_blueprint(app: Flask) -> Blueprint:
                     cand,
                     password,
                     exp_days=exp_days,
+                    data_limit_gb=data_limit_gb,
                     db_path=db_path,
                     users_db_path=users_db_path,
                 )
@@ -299,6 +309,46 @@ def create_blueprint(app: Flask) -> Blueprint:
         return jsonify(
             svc_mod.collect_client_traffic(db_path=db_path, status_log=status_log_path)
         )
+
+    @bp.route("/api/clients/<system_name>/limits", methods=["POST"])
+    @login_required
+    def api_client_limits(system_name: str):
+        payload = request.get_json(silent=True) or request.form
+        try:
+            gb_raw = payload.get("data_limit_gb")
+            data_limit_gb = max(0.0, min(1_000_000.0, float(gb_raw))) if gb_raw not in (None, "") else 0.0
+        except ValueError:
+            return jsonify({"ok": False, "error": "Invalid data limit (GB)."}), 400
+        try:
+            days_raw = payload.get("exp_days")
+            exp_days = max(0, min(3650, int(days_raw))) if days_raw not in (None, "") else None
+        except ValueError:
+            return jsonify({"ok": False, "error": "Invalid expiry days."}), 400
+        try:
+            updated = db_mod.update_client_limits(
+                system_name,
+                data_limit_gb=data_limit_gb,
+                exp_days=exp_days,
+                db_path=db_path,
+                users_db_path=users_db_path,
+            )
+            return jsonify({"ok": True, "user": updated})
+        except KeyError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 404
+
+    @bp.route("/api/clients/<system_name>/reset-traffic", methods=["POST"])
+    @login_required
+    def api_client_reset_traffic(system_name: str):
+        live = svc_mod.parse_status_log(status_log_path).get(system_name) or {}
+        ok = db_mod.reset_client_traffic(
+            system_name,
+            cur_live_rx=int(live.get("rx") or 0),
+            cur_live_tx=int(live.get("tx") or 0),
+            db_path=db_path,
+        )
+        if not ok:
+            return jsonify({"ok": False, "error": "User not found."}), 404
+        return jsonify({"ok": True})
 
     @bp.route("/api/toggle/<system_name>", methods=["POST"])
     @login_required

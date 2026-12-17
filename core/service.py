@@ -144,8 +144,18 @@ def collect_client_traffic(
             sess = live.get(name)
             online = sess is not None
             # Client perspective: server TX = client Download, server RX = client Upload
-            total_down = int(c["tx"]) + (sess["tx"] if sess else 0)
-            total_up = int(c["rx"]) + (sess["rx"] if sess else 0)
+            last_rx = int(c.get("live_rx") or 0)
+            last_tx = int(c.get("live_tx") or 0)
+            if sess:
+                d_rx = (sess["rx"] - last_rx) if sess["rx"] >= last_rx else sess["rx"]
+                d_tx = (sess["tx"] - last_tx) if sess["tx"] >= last_tx else sess["tx"]
+            else:
+                d_rx = 0
+                d_tx = 0
+            total_down = int(c["tx"]) + d_tx
+            total_up = int(c["rx"]) + d_rx
+            total_bytes = total_down + total_up
+            limit_bytes = int(c.get("data_limit_bytes") or 0)
 
             speed_down = 0.0
             speed_up = 0.0
@@ -160,9 +170,11 @@ def collect_client_traffic(
             result[name] = {
                 "online": online,
                 "status": c["status"],
+                "pause_reason": str(c.get("pause_reason") or ""),
                 "down": total_down,
                 "up": total_up,
-                "total": total_down + total_up,
+                "total": total_bytes,
+                "limit": limit_bytes,
                 "speed_down": round(speed_down, 1),
                 "speed_up": round(speed_up, 1),
             }

@@ -63,16 +63,16 @@
         </div>
     </div>
 
-    <!-- 3X-UI-Style Users Table (With + Add Users Popup Button in Header) -->
+    <!-- 3X-UI-Style Users Table (With Single-Line Header & + Add User Popup Button) -->
     <div class="material-card overflow-hidden">
-        <div class="px-5 py-3.5 border-b border-[#2C2C2E] flex flex-row items-center justify-between gap-3">
+        <div class="bf-card-row-head px-5 py-3.5 border-b border-[#2C2C2E] flex items-center justify-between gap-3">
             <div class="flex items-center gap-2 min-w-0">
-                <h3 class="text-sm font-bold text-gray-100 truncate">Clients ({{ clients | length }})</h3>
-                <button type="button" class="bf-info-tip" data-tip-title="OpenVPN Clients" data-tip="Use the QR or Download icons to get a client's .ovpn file, flip Enabled to pause/resume access, or click the trash icon to revoke." aria-label="Info about OpenVPN Clients"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
+                <h3 class="text-sm font-bold text-gray-100 truncate">Users ({{ clients | length }})</h3>
+                <button type="button" class="bf-info-tip" data-tip-title="OpenVPN Users" data-tip="Use QR or Download to get a user's .ovpn file, edit traffic/expiry limits, reset traffic, flip Enabled to pause/resume, or delete a user." aria-label="Info about OpenVPN Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
             </div>
-            <button type="button" onclick="openOvpnAddModal()" class="px-4 py-1.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-xs transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+            <button type="button" onclick="openOvpnAddModal()" class="px-3.5 sm:px-4 py-1.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-xs transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                <span>Add Users</span>
+                <span>Add User</span>
             </button>
         </div>
         <div class="overflow-x-auto">
@@ -82,7 +82,7 @@
                         <th class="py-3.5 px-4 whitespace-nowrap">Actions</th>
                         <th class="py-3.5 px-4 text-center whitespace-nowrap">Enabled</th>
                         <th class="py-3.5 px-4 text-center whitespace-nowrap">Online</th>
-                        <th class="py-3.5 px-4 whitespace-nowrap">Client</th>
+                        <th class="py-3.5 px-4 whitespace-nowrap">User</th>
                         <th class="py-3.5 px-4 text-right whitespace-nowrap">Traffic</th>
                         <th class="py-3.5 px-4 text-center whitespace-nowrap">Speed</th>
                         <th class="py-3.5 px-4 text-center whitespace-nowrap">Duration</th>
@@ -93,6 +93,11 @@
                     {% set st = traffic.get(c.system_name, {}) %}
                     {% set spd_d = st.get('speed_down', 0) %}
                     {% set spd_u = st.get('speed_up', 0) %}
+                    {% set used_b = st.get('total', c.rx + c.tx) %}
+                    {% set lim_b = c.data_limit_bytes or 0 %}
+                    {% set lim_gb = (lim_b / 1073741824) if lim_b > 0 else 0 %}
+                    {% set pct = (100 if (lim_b > 0 and used_b >= lim_b) else ((used_b * 100 / lim_b) if lim_b > 0 else 0)) %}
+                    {% set rem_days = 0 if c.exp_ts == 0 else (0 if c.exp_ts < now_ts else ((c.exp_ts - now_ts) // 86400) + 1) %}
                     <tr class="hover:bg-[#1F1F22]/70 transition-colors">
                         <td class="py-3 px-4 whitespace-nowrap">
                             <div class="bf-act-group">
@@ -102,6 +107,12 @@
                                 <a href="/openvpn/download/{{ c.system_name }}" class="bf-act-icon-btn" title="Download .ovpn" aria-label="Download config">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                 </a>
+                                <button type="button" onclick="openOvpnLimitsModal('{{ c.system_name }}', '{{ c.display_name }}', '{{ '%g'|format(lim_gb) }}', '{{ rem_days }}')" class="bf-act-icon-btn" title="Edit Limits" aria-label="Edit Limits">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                                </button>
+                                <button type="button" onclick="resetOvpnTraffic('{{ c.system_name }}')" class="bf-act-icon-btn" title="Reset Traffic" aria-label="Reset Traffic">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
+                                </button>
                                 <button type="button" onclick="revokeOvpnUser('{{ c.system_name }}')" class="bf-act-icon-btn danger" title="Delete User" aria-label="Delete User">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
                                 </button>
@@ -113,17 +124,20 @@
                             </button>
                         </td>
                         <td class="py-3 px-4 text-center whitespace-nowrap">
-                            <span id="online-{{ c.system_name }}" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold {% if st.get('online') %}bg-[#14331C] text-[#81C995]{% else %}bg-[#2C2C2E] text-gray-400{% endif %}">
-                                <span class="w-1.5 h-1.5 rounded-full {% if st.get('online') %}bg-[#81C995]{% else %}bg-gray-500{% endif %}"></span>
-                                {{ 'Online' if st.get('online') else 'Offline' }}
+                            <span id="online-{{ c.system_name }}" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold {% if c.status == 'paused' and c.pause_reason == 'quota' %}bg-[#3B1A1A] text-[#F28B82]{% elif c.status == 'paused' and c.pause_reason == 'expired' %}bg-[#332700] text-[#FDE293]{% elif st.get('online') %}bg-[#14331C] text-[#81C995]{% else %}bg-[#2C2C2E] text-gray-400{% endif %}">
+                                <span class="w-1.5 h-1.5 rounded-full {% if c.status == 'paused' and c.pause_reason == 'quota' %}bg-[#F28B82]{% elif c.status == 'paused' and c.pause_reason == 'expired' %}bg-[#FDE293]{% elif st.get('online') %}bg-[#81C995]{% else %}bg-gray-500{% endif %}"></span>
+                                {% if c.status == 'paused' and c.pause_reason == 'quota' %}Quota Reached{% elif c.status == 'paused' and c.pause_reason == 'expired' %}Expired{% elif st.get('online') %}Online{% else %}Offline{% endif %}
                             </span>
                         </td>
                         <td class="py-3 px-4 whitespace-nowrap">
                             <div class="font-bold text-gray-100 leading-tight">{{ c.display_name }}</div>
                             <div class="text-gray-500 font-mono text-[11px] mt-0.5">{{ c.system_name }}</div>
                         </td>
-                        <td id="total-{{ c.system_name }}" class="py-3 px-4 text-right font-mono text-xs font-bold text-gray-100 whitespace-nowrap">
-                            {{ st.get('total', c.rx + c.tx) | ovpn_bytes }}
+                        <td class="py-3 px-4 text-right font-mono text-xs font-bold text-gray-100 whitespace-nowrap">
+                            <div id="total-{{ c.system_name }}">{{ used_b | ovpn_bytes }} <span class="text-gray-500 font-normal">/ {% if lim_b > 0 %}{{ lim_b | ovpn_bytes }}{% else %}∞{% endif %}</span></div>
+                            {% if lim_b > 0 %}
+                            <div class="bf-quota-bar"><div id="qbar-{{ c.system_name }}" class="bf-quota-fill {% if pct >= 100 %}over{% elif pct >= 80 %}warn{% endif %}" style="width: {{ '%.1f'|format(pct) }}%"></div></div>
+                            {% endif %}
                         </td>
                         <td class="py-3 px-4 text-center whitespace-nowrap">
                             <span id="speed-{{ c.system_name }}" class="bf-speed-pill {% if not (spd_d or spd_u) %}idle{% endif %}">
@@ -142,7 +156,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="7" class="py-10 text-center text-sm text-gray-500">No OpenVPN clients yet. Create your first user above.</td>
+                        <td colspan="7" class="py-10 text-center text-sm text-gray-500">No OpenVPN users yet. Click <strong class="text-gray-300">+ Add User</strong> above.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -297,64 +311,81 @@
         </div>
     </div>
 
-    <!-- Add Users Popup Modal (Single + Bulk Create) -->
+    <!-- Add User Popup Modal (Single Form + Bulk Create Toggle) -->
     <div id="ovpn-add-modal" class="bf-modal-overlay hidden" onclick="closeOvpnAddModal()">
         <div class="material-card bf-modal-box max-w-lg space-y-4" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between gap-3">
                 <h3 class="text-base font-extrabold" style="color: var(--bf-text);">Add New User</h3>
-                <button type="button" onclick="closeOvpnAddModal()" class="bf-modal-close" aria-label="Close Add Users">
+                <button type="button" onclick="closeOvpnAddModal()" class="bf-modal-close" aria-label="Close Add User">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
                 </button>
             </div>
 
-            <div class="bf-seg-switch">
-                <button type="button" id="ovpn-add-tab-single" onclick="setOvpnAddMode('single')" class="bf-seg-btn active">Single User</button>
-                <button type="button" id="ovpn-add-tab-bulk" onclick="setOvpnAddMode('bulk')" class="bf-seg-btn">Bulk Create</button>
+            <div class="bf-bulk-toggle-row">
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold text-gray-200">Bulk Create</span>
+                    <button type="button" class="bf-info-tip" data-tip-title="Bulk Create" data-tip="Create multiple numbered users at once (e.g. User1 … User5) sharing the same password, data limit, and expiry." aria-label="Info about Bulk Create"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
+                </div>
+                <button type="button" id="ovpn-bulk-toggle" onclick="toggleOvpnBulkMode()" class="scroll-toggle off" aria-label="Toggle Bulk Create">
+                    <span class="thumb"></span>
+                </button>
             </div>
 
-            <!-- Single User Form -->
-            <form id="ovpn-single-form" action="/openvpn/" method="POST" class="space-y-3.5">
-                <div>
-                    <label class="block text-xs font-semibold text-gray-400 mb-1">Username</label>
-                    <input type="text" name="new_user" value="{{ default_username }}" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" title="Letters, numbers, '-' or '_' (no spaces)" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <form id="ovpn-add-form" onsubmit="submitOvpnAddUser(event)" action="/openvpn/" method="POST" class="space-y-3.5">
+                <div id="ovpn-add-name-row" class="grid grid-cols-1 gap-3">
                     <div>
-                        <label class="block text-xs font-semibold text-gray-400 mb-1">Password</label>
-                        <input type="text" name="new_pass" value="1234" data-pw-toggle="visible" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                        <label id="ovpn-add-name-label" class="block text-xs font-semibold text-gray-400 mb-1">Username</label>
+                        <input id="ovpn-add-name" type="text" name="new_user" value="{{ default_username }}" data-single-default="{{ default_username }}" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}" title="Letters, numbers, '-' or '_' (no spaces)" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                    </div>
+                    <div id="ovpn-add-count-wrap" class="hidden">
+                        <label class="block text-xs font-semibold text-gray-400 mb-1">Count (1–100)</label>
+                        <input id="ovpn-add-count" type="number" name="count" value="5" min="1" max="100" oninput="syncOvpnAddSubmitLabel()" class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
+                    </div>
+                </div>
+                <div>
+                    <label id="ovpn-add-pass-label" class="block text-xs font-semibold text-gray-400 mb-1">Password</label>
+                    <input id="ovpn-add-pass" type="text" name="new_pass" value="1234" data-pw-toggle="visible" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-400 mb-1">Data Limit (GB)</label>
+                        <input id="ovpn-add-gb" type="number" name="data_limit_gb" value="0" min="0" step="any" placeholder="0 = ∞" class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-gray-400 mb-1">Expiry Days (0 = ∞)</label>
-                        <input type="number" name="exp_days" value="0" min="0" required class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
+                        <label class="block text-xs font-semibold text-gray-400 mb-1">Expiry (Days)</label>
+                        <input id="ovpn-add-days" type="number" name="exp_days" value="0" min="0" max="3650" placeholder="0 = ∞" class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
                     </div>
                 </div>
                 <div class="flex justify-center pt-1">
-                    <button type="submit" class="w-full sm:w-auto sm:min-w-[160px] px-6 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition text-center">Create User</button>
+                    <button type="submit" id="ovpn-add-submit" class="w-full sm:w-auto sm:min-w-[170px] px-6 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition text-center">Create User</button>
                 </div>
             </form>
+        </div>
+    </div>
 
-            <!-- Bulk Create Form -->
-            <form id="ovpn-bulk-form" onsubmit="submitOvpnBulkUsers(event)" class="hidden space-y-3.5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <!-- Edit User Limits Popup Modal -->
+    <div id="ovpn-limits-modal" class="bf-modal-overlay hidden" onclick="closeOvpnLimitsModal()">
+        <div class="material-card bf-modal-box max-w-md space-y-4" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between gap-3">
+                <h3 id="ovpn-limits-title" class="text-base font-extrabold truncate" style="color: var(--bf-text);">Edit User Limits</h3>
+                <button type="button" onclick="closeOvpnLimitsModal()" class="bf-modal-close" aria-label="Close Edit Limits">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+            </div>
+            <form onsubmit="submitOvpnLimits(event)" class="space-y-3.5">
+                <input type="hidden" id="ovpn-limits-sysname" value="">
+                <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-semibold text-gray-400 mb-1">Username Prefix</label>
-                        <input type="text" name="prefix" value="User" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,20}" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                        <label class="block text-xs font-semibold text-gray-400 mb-1">Data Limit (GB, 0=∞)</label>
+                        <input id="ovpn-limits-gb" type="number" value="0" min="0" step="any" class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-gray-400 mb-1">Count (1–100)</label>
-                        <input type="number" name="count" value="5" min="1" max="100" required class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-400 mb-1">Shared Password</label>
-                        <input type="text" name="password" value="123456" data-pw-toggle="visible" required class="w-full px-3.5 py-2.5 rounded-xl text-sm">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-semibold text-gray-400 mb-1">Expiry Days (0 = ∞)</label>
-                        <input type="number" name="exp_days" value="30" min="0" max="3650" required class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
+                        <label class="block text-xs font-semibold text-gray-400 mb-1">Expiry (Days, 0=∞)</label>
+                        <input id="ovpn-limits-days" type="number" value="0" min="0" max="3650" class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
                     </div>
                 </div>
                 <div class="flex justify-center pt-1">
-                    <button type="submit" id="ovpn-bulk-submit" class="w-full sm:w-auto sm:min-w-[180px] px-6 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition text-center">Create Users</button>
+                    <button type="submit" class="w-full sm:w-auto sm:min-w-[160px] px-6 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition text-center">Save Limits</button>
                 </div>
             </form>
         </div>
@@ -406,12 +437,78 @@
         const m = document.getElementById('ovpn-add-modal');
         if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
     }
-    function setOvpnAddMode(mode) {
-        const isBulk = mode === 'bulk';
-        document.getElementById('ovpn-single-form')?.classList.toggle('hidden', isBulk);
-        document.getElementById('ovpn-bulk-form')?.classList.toggle('hidden', !isBulk);
-        document.getElementById('ovpn-add-tab-single')?.classList.toggle('active', !isBulk);
-        document.getElementById('ovpn-add-tab-bulk')?.classList.toggle('active', isBulk);
+    let ovpnBulkMode = false;
+    function syncOvpnAddSubmitLabel() {
+        const btn = document.getElementById('ovpn-add-submit');
+        if (!btn) return;
+        if (ovpnBulkMode) {
+            const cnt = Math.max(1, Math.min(100, parseInt(document.getElementById('ovpn-add-count')?.value || '5', 10) || 5));
+            btn.textContent = `Create ${cnt} User${cnt === 1 ? '' : 's'}`;
+        } else {
+            btn.textContent = 'Create User';
+        }
+    }
+    function toggleOvpnBulkMode(forceState) {
+        ovpnBulkMode = (typeof forceState === 'boolean') ? forceState : !ovpnBulkMode;
+        const tog = document.getElementById('ovpn-bulk-toggle');
+        if (tog) { tog.classList.toggle('on', ovpnBulkMode); tog.classList.toggle('off', !ovpnBulkMode); }
+        const row = document.getElementById('ovpn-add-name-row');
+        const cntWrap = document.getElementById('ovpn-add-count-wrap');
+        const nameLbl = document.getElementById('ovpn-add-name-label');
+        const nameInp = document.getElementById('ovpn-add-name');
+        const passLbl = document.getElementById('ovpn-add-pass-label');
+        if (row) row.className = ovpnBulkMode ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3';
+        if (cntWrap) cntWrap.classList.toggle('hidden', !ovpnBulkMode);
+        if (nameLbl) nameLbl.textContent = ovpnBulkMode ? 'Username Prefix' : 'Username';
+        if (passLbl) passLbl.textContent = ovpnBulkMode ? 'Shared Password' : 'Password';
+        if (nameInp) {
+            const singleDef = nameInp.dataset.singleDefault || 'User1';
+            if (ovpnBulkMode && nameInp.value === singleDef) nameInp.value = 'User';
+            else if (!ovpnBulkMode && nameInp.value === 'User') nameInp.value = singleDef;
+        }
+        syncOvpnAddSubmitLabel();
+    }
+    function openOvpnLimitsModal(sysName, displayName, limitGb, remDays) {
+        document.getElementById('ovpn-limits-sysname').value = sysName;
+        document.getElementById('ovpn-limits-title').textContent = `Limits — ${displayName}`;
+        document.getElementById('ovpn-limits-gb').value = limitGb || '0';
+        document.getElementById('ovpn-limits-days').value = remDays || '0';
+        const m = document.getElementById('ovpn-limits-modal');
+        if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+    }
+    function closeOvpnLimitsModal() {
+        const m = document.getElementById('ovpn-limits-modal');
+        if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+    async function submitOvpnLimits(e) {
+        e.preventDefault();
+        const sysName = document.getElementById('ovpn-limits-sysname').value;
+        const gb = document.getElementById('ovpn-limits-gb').value || '0';
+        const days = document.getElementById('ovpn-limits-days').value || '0';
+        const res = await fetch(`/openvpn/api/clients/${encodeURIComponent(sysName)}/limits`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data_limit_gb: gb, exp_days: days })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            showOvpnAlert(data.error || 'Failed to update limits.', true);
+            return;
+        }
+        closeOvpnLimitsModal();
+        showOvpnAlert('User limits updated.', false);
+        setTimeout(() => window.location.reload(), 300);
+    }
+    async function resetOvpnTraffic(sysName) {
+        if (!confirm(`Reset traffic counter to 0 for '${sysName}'?`)) return;
+        const res = await fetch(`/openvpn/api/clients/${encodeURIComponent(sysName)}/reset-traffic`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            showOvpnAlert(data.error || 'Reset failed.', true);
+            return;
+        }
+        showOvpnAlert('Traffic counter reset.', false);
+        setTimeout(() => window.location.reload(), 300);
     }
     async function toggleOvpnService() {
         const res = await fetch('/openvpn/api/service', {
@@ -427,16 +524,23 @@
         if (typeof forceOpenTerminal === 'function') forceOpenTerminal();
         showOvpnAlert('Updating OpenVPN service…', false);
     }
-    async function submitOvpnBulkUsers(e) {
+    async function submitOvpnAddUser(e) {
+        if (!ovpnBulkMode) return; // normal POST /openvpn/
         e.preventDefault();
-        const btn = document.getElementById('ovpn-bulk-submit');
+        const btn = document.getElementById('ovpn-add-submit');
         if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
         try {
-            const fd = new FormData(e.target);
+            const payload = {
+                prefix: document.getElementById('ovpn-add-name').value.trim() || 'User',
+                count: document.getElementById('ovpn-add-count').value || '5',
+                password: document.getElementById('ovpn-add-pass').value.trim() || '1234',
+                exp_days: document.getElementById('ovpn-add-days').value || '0',
+                data_limit_gb: document.getElementById('ovpn-add-gb').value || '0',
+            };
             const res = await fetch('/openvpn/api/clients/bulk', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(Object.fromEntries(fd.entries()))
+                body: JSON.stringify(payload)
             });
             const data = await res.json();
             if (!res.ok || !data.ok) {
@@ -444,18 +548,19 @@
                 return;
             }
             closeOvpnAddModal();
-            showOvpnAlert(`Created ${data.count} OpenVPN user(s).`, false);
+            showOvpnAlert(`Created ${data.count} user(s).`, false);
             setTimeout(() => window.location.reload(), 450);
         } catch (err) {
             showOvpnAlert('Request failed: ' + err, true);
         } finally {
-            if (btn) { btn.disabled = false; btn.textContent = 'Create Users'; }
+            if (btn) { btn.disabled = false; syncOvpnAddSubmitLabel(); }
         }
     }
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             closeOvpnSettingsModal();
             closeOvpnAddModal();
+            closeOvpnLimitsModal();
         }
     });
 
@@ -611,12 +716,34 @@
                         ? `↑ ${fmtOvpnBytes(st.speed_up)}/s / ↓ ${fmtOvpnBytes(st.speed_down)}/s`
                         : '—';
                 }
-                if (tot) tot.textContent = fmtOvpnBytes(st.total);
+                if (tot) {
+                    const limStr = st.limit > 0 ? fmtOvpnBytes(st.limit) : '∞';
+                    tot.innerHTML = `${fmtOvpnBytes(st.total)} <span class="text-gray-500 font-normal">/ ${limStr}</span>`;
+                }
+                const qb = document.getElementById('qbar-' + name);
+                if (qb && st.limit > 0) {
+                    const pct = Math.min(100, (st.total / st.limit) * 100);
+                    qb.style.width = pct.toFixed(1) + '%';
+                    qb.className = 'bf-quota-fill' + (pct >= 100 ? ' over' : (pct >= 80 ? ' warn' : ''));
+                }
+                const tg = document.getElementById('toggle-' + name);
+                if (tg && st.status) {
+                    tg.classList.toggle('on', st.status !== 'paused');
+                    tg.classList.toggle('off', st.status === 'paused');
+                }
                 if (onl) {
-                    onl.className = st.online
-                        ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#14331C] text-[#81C995]'
-                        : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#2C2C2E] text-gray-400';
-                    onl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${st.online ? 'bg-[#81C995]' : 'bg-gray-500'}"></span>${st.online ? 'Online' : 'Offline'}`;
+                    if (st.status === 'paused' && st.pause_reason === 'quota') {
+                        onl.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#3B1A1A] text-[#F28B82]';
+                        onl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#F28B82]"></span>Quota Reached';
+                    } else if (st.status === 'paused' && st.pause_reason === 'expired') {
+                        onl.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#332700] text-[#FDE293]';
+                        onl.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#FDE293]"></span>Expired';
+                    } else {
+                        onl.className = st.online
+                            ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#14331C] text-[#81C995]'
+                            : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#2C2C2E] text-gray-400';
+                        onl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${st.online ? 'bg-[#81C995]' : 'bg-gray-500'}"></span>${st.online ? 'Online' : 'Offline'}`;
+                    }
                 }
             }
         } catch (_) {}

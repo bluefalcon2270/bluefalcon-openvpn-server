@@ -1,43 +1,67 @@
-"""Hourly expiry enforcement for BlueFalcon Server OpenVPN clients."""
+"""1-minute expiry & data-limit enforcement for BlueFalcon Server OpenVPN users."""
 
 from __future__ import annotations
 
-import subprocess
 import time
 from pathlib import Path
 
-from .db import DEFAULT_DB_PATH, DEFAULT_USERS_DB, delete_client, list_clients
-from .service import kill_live_client
-
-MODULE_DIR = Path(__file__).resolve().parent.parent
-CLIENT_OPS = MODULE_DIR / "core" / "client_ops.sh"
+from .db import (
+    DEFAULT_DB_PATH,
+    DEFAULT_USERS_DB,
+    checkpoint_client_traffic,
+    init_db,
+    list_clients,
+    set_client_status,
+)
+from .service import DEFAULT_STATUS_LOG, kill_live_client, parse_status_log
 
 
 def enforce_expiries(
     db_path: Path = DEFAULT_DB_PATH,
     users_db_path: Path = DEFAULT_USERS_DB,
-    revoke_certs: bool = True,
+    status_log: Path = DEFAULT_STATUS_LOG,
+    revoke_certs: bool = True,  # kept for backwards call-signature compatibility
+    now_ts: int | None = None,
 ) -> list[str]:
-    """Revoke and remove all clients whose exp_ts has passed. Returns removed system names."""
-    now = int(time.time())
-    removed: list[str] = []
+    """Checkpoint live traffic and pause any active users who expired or hit their data limit."""
+    del revoke_certs
+    init_db(db_path)
+    now = int(time.time()) if now_ts is None else int(now_ts)
+    live = parse_status_log(status_log)
+    paused: list[str] = []
 
     for c in list_clients(db_path):
-        exp_ts = int(c.get("exp_ts") or 0)
-        if exp_ts > 0 and exp_ts < now:
-            sys_name = c["system_name"]
-            kill_live_client(sys_name)
-            if revoke_certs and CLIENT_OPS.is_file():
-                subprocess.run(
-                    ["bash", str(CLIENT_OPS), "revoke_cert", sys_name],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    check=False,
-                )
-            delete_client(sys_name, db_path=db_path, users_db_path=users_db_path)
-            removed.append(sys_name)
+        sys_name = c["system_name"]
+        sess = live.get(sys_name)
+        new_rx, new_tx = checkpoint_client_traffic(
+            sys_name,
+            sess["rx"] if sess else None,
+            sess["tx"] if sess else None,
+            db_path=db_path,
+        )
+        if c["status"] != "active":
+            continue
 
-    return removed
+        exp_ts = int(c.get("exp_ts") or 0)
+        limit_bytes = int(c.get("data_limit_bytes") or 0)
+        reason = ""
+        if exp_ts > 0 and exp_ts <= now:
+            reason = "expired"
+        elif limit_bytes > 0 and (new_rx + new_tx) >= limit_bytes:
+            reason = "quota"
+
+        if reason:
+            set_client_status(
+                sys_name,
+                "paused",
+                pause_reason=reason,
+                db_path=db_path,
+                users_db_path=users_db_path,
+            )
+            kill_live_client(sys_name)
+            paused.append(sys_name)
+
+    return paused
 
 
 if __name__ == "__main__":
