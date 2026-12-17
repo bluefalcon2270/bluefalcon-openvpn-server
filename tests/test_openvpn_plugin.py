@@ -171,7 +171,8 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     )
     assert add_res.status_code == 200
     assert b"Bob" in add_res.data
-    assert b"Protocol:" in add_res.data
+    assert b"bf-meta-chip" in add_res.data
+    assert b"Protocol" in add_res.data
 
     tog = client.post("/openvpn/api/toggle/Bob")
     assert tog.status_code == 200

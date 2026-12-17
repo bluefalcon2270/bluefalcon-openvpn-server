@@ -3,7 +3,7 @@
 {% block header_title %}OpenVPN{% endblock %}
 
 {% block content %}
-<div class="max-w-6xl space-y-6">
+<div class="w-full space-y-6">
     <div id="ovpn-alert" class="hidden px-4 py-3 rounded-xl text-sm font-medium"></div>
     {% if error %}
         <div class="px-4 py-3 rounded-xl text-sm font-medium bg-red-900/50 border border-red-500 text-red-200">{{ error }}</div>
@@ -11,23 +11,37 @@
 
     {% if ovpn and ovpn.is_installed == 1 %}
     <!-- Top Settings Banner -->
-    <div class="bg-gradient-to-r from-[#1A2B4C] to-[#0B2559] rounded-2xl p-6 shadow-lg border border-[#2A3B6C] space-y-4 text-[#A8C7FA]">
-        <div class="flex flex-wrap justify-between items-center gap-4">
-            <div class="flex flex-wrap items-center gap-6">
-                <div class="text-base font-bold">Protocol: <span class="text-white">{{ ovpn.protocol | upper }}</span></div>
-                <div class="text-base font-bold">Port: <span class="text-white font-mono">{{ ovpn.port }}</span></div>
-                <div class="text-base font-bold">DNS: <span class="text-white font-mono">{{ ovpn.dns }}{% if ovpn.dns2 and ovpn.dns2 != 'None' %} / {{ ovpn.dns2 }}{% endif %}</span></div>
-                <div class="text-base font-bold">Max Users: <span class="text-white">{{ 'Limited (1)' if ovpn.conn_limit == '1' else 'Unlimited' }}</span></div>
+    <div class="material-card p-5 sm:p-6 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-2.5">
+                <div class="bf-meta-strip">
+                    <span class="bf-meta-chip">
+                        <span class="bf-meta-k">Protocol</span>
+                        <span class="bf-meta-v">{{ ovpn.protocol | upper }}</span>
+                    </span>
+                    <span class="bf-meta-chip">
+                        <span class="bf-meta-k">Port</span>
+                        <span class="bf-meta-v">{{ ovpn.port }}</span>
+                    </span>
+                    <span class="bf-meta-chip">
+                        <span class="bf-meta-k">DNS</span>
+                        <span class="bf-meta-v">{{ ovpn.dns }}{% if ovpn.dns2 and ovpn.dns2 != 'None' %} / {{ ovpn.dns2 }}{% endif %}</span>
+                    </span>
+                    <span class="bf-meta-chip">
+                        <span class="bf-meta-k">Max Users</span>
+                        <span class="bf-meta-v">{{ '1 / User' if ovpn.conn_limit == '1' else 'Unlimited' }}</span>
+                    </span>
+                </div>
+                <button type="button" class="bf-info-tip" data-tip-title="OpenVPN Server" data-tip="Changing Protocol, Port, DNS, or Connection Limit updates the server config and automatically rebuilds existing client .ovpn profiles." aria-label="Info about OpenVPN Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
             </div>
-            <div class="flex flex-wrap gap-2.5">
+            <div class="flex flex-wrap gap-2">
                 <button type="button" onclick="toggleOvpnSettings()" class="px-4 py-2 rounded-xl bg-[#243B6B] hover:bg-[#2F4C87] text-white text-xs font-bold border border-[#3B5998] transition">OpenVPN Settings</button>
                 <button type="button" onclick="purgeOvpnEngine()" class="px-4 py-2 rounded-xl bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition">Remove OpenVPN</button>
             </div>
         </div>
 
         <!-- Collapsible Inline OpenVPN Settings Editor -->
-        <div id="ovpn-settings-panel" class="hidden pt-4 border-t border-[#2A3B6C]">
-            <p class="text-xs text-gray-300 mb-3">Changing Protocol, Port, DNS, or Connection Limit updates <code class="text-white">server.conf</code> and automatically rebuilds existing user <code class="text-white">.ovpn</code> files.</p>
+        <div id="ovpn-settings-panel" class="hidden pt-4 border-t border-[#2C2C2E]">
             <form id="ovpn-reconfig-form" onsubmit="submitOvpnConfig(event, 'reconfig')" class="space-y-3">
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                     <div>
