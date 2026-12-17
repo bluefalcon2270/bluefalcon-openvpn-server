@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BlueFalcon Server OpenVPN — Unified Uninstaller
-# Version: v1.19
+# BlueFalcon OpenVPN Server — Unified Uninstaller
+# Version: v1.20
 # Removes OpenVPN server, PKI, user configs, /opt/bluefalcon/openvpn & bf-ovpn.
 # ==============================================================================
 
@@ -16,7 +16,7 @@ readonly RED='\033[0;31m'
 readonly BOLD_BLUE='\033[1;34m'
 readonly NC='\033[0m'
 
-OVPN_VERSION="v1.19"
+OVPN_VERSION="v1.20"
 [[ -f "${INSTALL_DIR}/VERSION" ]] && OVPN_VERSION="$(tr -d '[:space:]' < "${INSTALL_DIR}/VERSION")"
 
 has_tty() {
@@ -37,7 +37,7 @@ fi
 if [[ "${BF_NON_INTERACTIVE:-0}" != "1" ]] && has_tty; then
     clear
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}         Uninstall Server OpenVPN (${OVPN_VERSION})         ${NC}"
+    echo -e "${BOLD_BLUE}         Uninstall OpenVPN Server (${OVPN_VERSION})         ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
     echo -e "  Removes : OpenVPN server, PKI, user configs,"
@@ -45,7 +45,7 @@ if [[ "${BF_NON_INTERACTIVE:-0}" != "1" ]] && has_tty; then
     echo -e "  Keeps   : All other BlueFalcon tools"
     echo ""
     ans=""
-    read -rp "Uninstall BlueFalcon Server OpenVPN? [y/N]: " ans </dev/tty || true
+    read -rp "Uninstall BlueFalcon OpenVPN Server? [y/N]: " ans </dev/tty || true
     case "${ans}" in
         [Yy]|[Yy][Ee][Ss]) ;;
         *) exit 0 ;;
@@ -63,4 +63,4 @@ if [[ "${BF_FROM_PANEL:-0}" != "1" ]] && command -v systemctl >/dev/null 2>&1 &&
     systemctl restart "${PANEL_SERVICE}" 2>/dev/null || true
 fi
 
-echo -e "\n${GREEN}[✔] BlueFalcon Server OpenVPN uninstalled.${NC}\n"
+echo -e "\n${GREEN}[✔] BlueFalcon OpenVPN Server uninstalled.${NC}\n"

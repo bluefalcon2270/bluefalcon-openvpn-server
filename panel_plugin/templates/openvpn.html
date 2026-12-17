@@ -14,7 +14,7 @@
     <div class="material-card p-5 sm:p-6 space-y-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 lg:gap-4">
             <div class="space-y-2.5 lg:space-y-0 lg:flex lg:items-center lg:gap-3 min-w-0">
-                <div class="bf-card-head-row lg:w-auto">
+                <div class="bf-card-head-row lg:w-auto lg:order-last">
                     <div class="flex items-center gap-2">
                         <span class="text-xs font-bold uppercase tracking-wider text-gray-400 lg:hidden">OpenVPN Server</span>
                         <button type="button" class="bf-info-tip" data-tip-title="OpenVPN Server" data-tip="Dual-stack OpenVPN server on tun0 with Easy-RSA certificates. Open Settings (⚙) to change Protocol, Port, DNS, Max Users, or remove the server." aria-label="Info about OpenVPN Server"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
@@ -63,38 +63,64 @@
         </div>
     </div>
 
-    <!-- 3X-UI-Style Users Table (With Single-Line Header & + Add User Popup Button) -->
-    <div class="material-card overflow-hidden">
-        <div class="bf-card-row-head px-5 py-3.5 border-b border-[#2C2C2E] flex items-center justify-between gap-3">
+    <!-- 3X-UI-Style Users Table (Single-Line Header, Bulk Actions Dropdown & + Add User) -->
+    <div class="material-card bf-table-card overflow-visible">
+        <div class="bf-card-row-head px-5 py-3.5 border-b border-[#2C2C2E] flex items-center justify-between gap-2.5">
             <div class="flex items-center gap-2 min-w-0">
                 <h3 class="text-sm font-bold text-gray-100 truncate">Users ({{ clients | length }})</h3>
-                <button type="button" class="bf-info-tip" data-tip-title="OpenVPN Users" data-tip="Use QR or Download to get a user's .ovpn file, edit traffic/expiry limits, reset traffic, flip Enabled to pause/resume, or delete a user." aria-label="Info about OpenVPN Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
+                <button type="button" class="bf-info-tip" data-tip-title="OpenVPN Users" data-tip="Click Config to view QR codes, copy the download link, or download the .ovpn file. Click Edit to change password, limits, reset traffic, or delete. Use checkboxes with Actions for bulk updates." aria-label="Info about OpenVPN Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button>
             </div>
-            <button type="button" onclick="openOvpnAddModal()" class="px-3.5 sm:px-4 py-1.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-xs transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                <span>Add User</span>
-            </button>
+            <div class="flex items-center gap-2 shrink-0">
+                <div class="bf-bulk-menu-wrap" id="ovpn-bulk-wrap">
+                    <button type="button" id="ovpn-bulk-btn" onclick="toggleOvpnBulkMenu(event)" class="px-3 py-1.5 rounded-xl bg-[#1F1F24] hover:bg-[#2C2C32] border border-[#2C2C2E] text-gray-200 font-semibold text-xs transition inline-flex items-center gap-1 whitespace-nowrap">
+                        <span id="ovpn-bulk-label">Actions</span>
+                        <svg class="w-3.5 h-3.5 opacity-75" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <div id="ovpn-bulk-menu" class="bf-bulk-menu hidden">
+                        <button type="button" onclick="ovpnSelectAll(true)" class="bf-bulk-item">Select All</button>
+                        <button type="button" onclick="ovpnSelectAll(false)" class="bf-bulk-item">Deselect All</button>
+                        <div class="bf-bulk-sep"></div>
+                        <button type="button" data-need-sel onclick="runOvpnBatch('enable')" class="bf-bulk-item" disabled>Enable Selected</button>
+                        <button type="button" data-need-sel onclick="runOvpnBatch('disable')" class="bf-bulk-item" disabled>Disable Selected</button>
+                        <div class="bf-bulk-sep"></div>
+                        <button type="button" data-need-sel onclick="openOvpnBatchPrompt('add_traffic', 'Add Traffic (+GB)', 'GB to add (e.g. 50)', '10')" class="bf-bulk-item" disabled>Add Traffic (+GB)</button>
+                        <button type="button" data-need-sel onclick="openOvpnBatchPrompt('set_traffic', 'Set Traffic Limit', 'New limit in GB (0 = ∞)', '100')" class="bf-bulk-item" disabled>Set Traffic Limit</button>
+                        <button type="button" data-need-sel onclick="openOvpnBatchPrompt('set_expiry', 'Set Expiry (Days)', 'Days from now (0 = ∞)', '30')" class="bf-bulk-item" disabled>Set Expiry (Days)</button>
+                        <button type="button" data-need-sel onclick="runOvpnBatch('reset_traffic')" class="bf-bulk-item" disabled>Reset Traffic</button>
+                        <div class="bf-bulk-sep"></div>
+                        <button type="button" data-need-sel onclick="runOvpnBatch('delete')" class="bf-bulk-item danger" disabled>Delete Selected</button>
+                    </div>
+                </div>
+                <button type="button" onclick="openOvpnAddModal()" class="px-3.5 sm:px-4 py-1.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-xs transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                    <span>Add User</span>
+                </button>
+            </div>
         </div>
         <div class="overflow-x-auto">
             <table class="bf-users-table text-left">
                 <colgroup>
-                    <col class="col-actions">
-                    <col class="col-enabled">
-                    <col class="col-online">
+                    <col class="col-check">
+                    <col class="col-config">
+                    <col class="col-edit">
                     <col class="col-user">
+                    <col class="col-enabled">
+                    <col class="col-status">
                     <col class="col-traffic">
+                    <col class="col-time">
                     <col class="col-speed">
-                    <col class="col-duration">
                 </colgroup>
                 <thead>
                     <tr class="text-gray-400 text-[11px] font-bold uppercase tracking-wider border-b border-[#2C2C2E]">
-                        <th class="py-3.5 px-4 whitespace-nowrap">Actions</th>
-                        <th class="py-3.5 px-3 text-center whitespace-nowrap">Enabled</th>
-                        <th class="py-3.5 px-3 text-center whitespace-nowrap">Online</th>
-                        <th class="py-3.5 px-4 whitespace-nowrap">User</th>
-                        <th class="py-3.5 px-3 text-center whitespace-nowrap">Traffic</th>
-                        <th class="py-3.5 px-3 text-center whitespace-nowrap">Speed</th>
-                        <th class="py-3.5 px-3 text-center whitespace-nowrap">Duration</th>
+                        <th class="py-3.5 px-2 text-center"><input type="checkbox" id="ovpn-chk-all" onchange="ovpnSelectAll(this.checked)" class="bf-row-chk" aria-label="Select all users"></th>
+                        <th class="py-3.5 px-1.5 text-center whitespace-nowrap">Config</th>
+                        <th class="py-3.5 px-1.5 text-center whitespace-nowrap">Edit</th>
+                        <th class="py-3.5 px-3 whitespace-nowrap">User</th>
+                        <th class="py-3.5 px-2 text-center whitespace-nowrap">Enabled</th>
+                        <th class="py-3.5 px-2 text-center whitespace-nowrap">Status</th>
+                        <th class="py-3.5 px-2 text-center whitespace-nowrap">Traffic</th>
+                        <th class="py-3.5 px-2 text-center whitespace-nowrap">Time</th>
+                        <th class="py-3.5 px-1.5 text-center whitespace-nowrap">Speed</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-[#2C2C2E]">
@@ -107,42 +133,37 @@
                     {% set lim_gb = (lim_b / 1073741824) if lim_b > 0 else 0 %}
                     {% set pct = (100 if (lim_b > 0 and used_b >= lim_b) else ((used_b * 100 / lim_b) if lim_b > 0 else 0)) %}
                     {% set rem_days = 0 if c.exp_ts == 0 else (0 if c.exp_ts < now_ts else ((c.exp_ts - now_ts) // 86400) + 1) %}
+                    {% set tot_days = (c.total_days if (c.total_days and c.total_days >= rem_days) else rem_days) %}
                     <tr class="hover:bg-[#1F1F22]/70 transition-colors">
-                        <td class="py-3 px-4 whitespace-nowrap">
-                            <div class="bf-act-group">
-                                <button type="button" onclick="openOvpnQrModal('{{ c.system_name }}', '{{ c.display_name }}')" class="bf-act-icon-btn" title="Show QR Code" aria-label="Show QR Code">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3h-1M14 20h7"/></svg>
-                                </button>
-                                <a href="/openvpn/download/{{ c.system_name }}" class="bf-act-icon-btn" title="Download .ovpn" aria-label="Download config">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                                </a>
-                                <button type="button" onclick="openOvpnLimitsModal('{{ c.system_name }}', '{{ c.display_name }}', '{{ '%g'|format(lim_gb) }}', '{{ rem_days }}')" class="bf-act-icon-btn" title="Edit Limits" aria-label="Edit Limits">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-                                </button>
-                                <button type="button" onclick="resetOvpnTraffic('{{ c.system_name }}')" class="bf-act-icon-btn" title="Reset Traffic" aria-label="Reset Traffic">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
-                                </button>
-                                <button type="button" onclick="revokeOvpnUser('{{ c.system_name }}')" class="bf-act-icon-btn danger" title="Delete User" aria-label="Delete User">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
-                                </button>
-                            </div>
+                        <td class="py-3 px-2 text-center">
+                            <input type="checkbox" class="bf-row-chk ovpn-user-chk" value="{{ c.system_name }}" onchange="syncOvpnBulkUI()" aria-label="Select {{ c.display_name }}">
                         </td>
-                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                        <td class="py-3 px-1.5 text-center">
+                            <button type="button" onclick="openOvpnConfigModal('{{ c.system_name }}', '{{ c.display_name }}')" class="bf-act-icon-btn mx-auto" title="Config Manager" aria-label="Config Manager">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3h-1M14 20h7"/></svg>
+                            </button>
+                        </td>
+                        <td class="py-3 px-1.5 text-center">
+                            <button type="button" onclick="openOvpnEditModal('{{ c.system_name }}', '{{ c.display_name }}', '{{ '%g'|format(lim_gb) }}', '{{ rem_days }}')" class="bf-act-icon-btn mx-auto" title="Edit User" aria-label="Edit User">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            </button>
+                        </td>
+                        <td class="py-3 px-3 whitespace-nowrap overflow-hidden">
+                            <div class="font-bold text-gray-100 leading-tight truncate">{{ c.display_name }}</div>
+                            <div class="text-gray-500 font-mono text-[11px] mt-0.5 truncate">{{ c.system_name }}</div>
+                        </td>
+                        <td class="py-3 px-2 text-center whitespace-nowrap">
                             <button type="button" id="toggle-{{ c.system_name }}" onclick="toggleOvpnUser('{{ c.system_name }}')" class="scroll-toggle {{ 'on' if c.status != 'paused' else 'off' }}" aria-label="Enable or pause user">
                                 <span class="thumb"></span>
                             </button>
                         </td>
-                        <td class="py-3 px-3 text-center whitespace-nowrap">
+                        <td class="py-3 px-2 text-center whitespace-nowrap">
                             <span id="online-{{ c.system_name }}" class="bf-online-pill {% if c.status == 'paused' and c.pause_reason == 'quota' %}bg-[#3B1A1A] text-[#F28B82]{% elif c.status == 'paused' and c.pause_reason == 'expired' %}bg-[#332700] text-[#FDE293]{% elif st.get('online') %}bg-[#14331C] text-[#81C995]{% else %}bg-[#2C2C2E] text-gray-400{% endif %}">
                                 <span class="w-1.5 h-1.5 rounded-full shrink-0 {% if c.status == 'paused' and c.pause_reason == 'quota' %}bg-[#F28B82]{% elif c.status == 'paused' and c.pause_reason == 'expired' %}bg-[#FDE293]{% elif st.get('online') %}bg-[#81C995]{% else %}bg-gray-500{% endif %}"></span>
                                 {% if c.status == 'paused' and c.pause_reason == 'quota' %}Quota Reached{% elif c.status == 'paused' and c.pause_reason == 'expired' %}Expired{% elif st.get('online') %}Online{% else %}Offline{% endif %}
                             </span>
                         </td>
-                        <td class="py-3 px-4 whitespace-nowrap">
-                            <div class="font-bold text-gray-100 leading-tight truncate">{{ c.display_name }}</div>
-                            <div class="text-gray-500 font-mono text-[11px] mt-0.5 truncate">{{ c.system_name }}</div>
-                        </td>
-                        <td class="py-3 px-3 text-center whitespace-nowrap">
+                        <td class="py-3 px-2 text-center whitespace-nowrap">
                             {% set vis_pct = (2.0 if (lim_b > 0 and used_b > 0 and pct < 2.0) else pct) %}
                             <div class="bf-traffic-pill">
                                 <span id="total-{{ c.system_name }}" class="bf-traffic-used">{{ used_b | ovpn_bytes }}</span>
@@ -150,24 +171,24 @@
                                 <span id="qlim-{{ c.system_name }}" class="bf-traffic-limit">{% if lim_b > 0 %}{{ lim_b | ovpn_bytes }}{% else %}∞{% endif %}</span>
                             </div>
                         </td>
-                        <td class="py-3 px-4 text-center whitespace-nowrap">
-                            <span id="speed-{{ c.system_name }}" class="bf-speed-pill {% if not (spd_d or spd_u) %}idle{% endif %}">
-                                {% if spd_d or spd_u %}↑ {{ spd_u | ovpn_bytes }}/s / ↓ {{ spd_d | ovpn_bytes }}/s{% else %}—{% endif %}
-                            </span>
-                        </td>
-                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                        <td class="py-3 px-2 text-center whitespace-nowrap">
                             {% if c.exp_ts == 0 %}
                                 <span class="bf-dur-pill" title="Unlimited">∞</span>
                             {% elif c.exp_ts < now_ts %}
                                 <span class="bf-dur-pill expired">Expired</span>
                             {% else %}
-                                <span class="bf-dur-pill">{{ ((c.exp_ts - now_ts) // 86400) + 1 }}d</span>
+                                <span class="bf-dur-pill" title="{{ rem_days }} of {{ tot_days }} days left">{{ rem_days }}/{{ tot_days }}d</span>
                             {% endif %}
+                        </td>
+                        <td class="py-3 px-1.5 text-center whitespace-nowrap">
+                            <span id="speed-{{ c.system_name }}" class="bf-speed-pill {% if not (spd_d or spd_u) %}idle{% endif %}">
+                                {% if spd_d or spd_u %}↑ {{ spd_u | ovpn_bytes }}/s / ↓ {{ spd_d | ovpn_bytes }}/s{% else %}—{% endif %}
+                            </span>
                         </td>
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="7" class="py-10 text-center text-sm text-gray-500">No OpenVPN users yet. Click <strong class="text-gray-300">+ Add User</strong> above.</td>
+                        <td colspan="9" class="py-10 text-center text-sm text-gray-500">No OpenVPN users yet. Click <strong class="text-gray-300">+ Add User</strong> above.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -175,20 +196,28 @@
         </div>
     </div>
 
-    <!-- Large Download QR Modal -->
-    <div id="ovpn-qr-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4" onclick="closeOvpnQrModal()">
-        <div class="bg-[#1C1C1E] border border-[#2C2C2E] rounded-2xl max-w-lg w-full p-6 text-center space-y-4 shadow-2xl" onclick="event.stopPropagation()">
-            <div class="flex items-center justify-between">
-                <h3 id="ovpn-qr-title" class="text-lg font-bold text-white">Download Config QR</h3>
-                <button type="button" onclick="closeOvpnQrModal()" class="text-gray-400 hover:text-white text-xl leading-none px-2">&times;</button>
+    <!-- Unified Config Manager Modal (QR Code + Copy Link + Download .ovpn) -->
+    <div id="ovpn-qr-modal" class="bf-modal-overlay hidden" onclick="closeOvpnQrModal()">
+        <div class="material-card bf-modal-box max-w-md text-center space-y-4" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between gap-3">
+                <h3 id="ovpn-qr-title" class="text-base font-extrabold truncate" style="color: var(--bf-text);">Config Manager</h3>
+                <button type="button" onclick="closeOvpnQrModal()" class="bf-modal-close" aria-label="Close Config Manager">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
             </div>
-            <p class="text-xs text-gray-400">Scan with your phone camera to download the <code class="text-[#A8C7FA]">.ovpn</code> file directly (link expires in 10 minutes).</p>
-            <div id="ovpn-qr-body" class="bg-white p-5 rounded-2xl mx-auto flex items-center justify-center overflow-hidden" style="width: min(78vw, 400px); height: min(78vw, 400px);"></div>
+            <div id="ovpn-qr-body" class="bg-white p-4 rounded-2xl mx-auto flex items-center justify-center overflow-hidden" style="width: min(72vw, 300px); height: min(72vw, 300px);"></div>
+            <p class="text-[11px] text-gray-400">Scan with your phone camera to download <code class="text-[#A8C7FA]">.ovpn</code> (link expires in 10 minutes).</p>
             <div class="flex items-center gap-2">
-                <input id="ovpn-qr-url" type="text" readonly class="flex-1 px-3 py-2 rounded-xl font-mono text-xs text-gray-300">
-                <button type="button" onclick="copyOvpnQrUrl()" class="px-4 py-2 rounded-xl bg-[#1A2B4C] hover:bg-[#233963] text-[#A8C7FA] text-xs font-bold shrink-0">Copy Link</button>
+                <input id="ovpn-qr-url" type="text" readonly class="flex-1 px-3 py-2 rounded-xl font-mono text-xs text-gray-300 min-w-0">
+                <button type="button" onclick="copyOvpnQrUrl()" class="px-3.5 py-2 rounded-xl bg-[#1F1F24] hover:bg-[#2C2C32] border border-[#2C2C2E] text-gray-200 text-xs font-bold shrink-0">Copy Link</button>
             </div>
-            <button type="button" onclick="closeOvpnQrModal()" class="w-full py-2.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-white font-bold text-sm transition">Close</button>
+            <div class="flex items-center justify-center gap-2.5 pt-1">
+                <a id="ovpn-cfg-dl-btn" href="#" class="flex-1 px-4 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] text-xs font-bold transition inline-flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Download .ovpn</span>
+                </a>
+                <button type="button" onclick="closeOvpnQrModal()" class="px-5 py-2.5 rounded-xl bg-[#2C2C2E] hover:bg-[#3A3A3C] text-white font-bold text-xs transition">Close</button>
+            </div>
         </div>
     </div>
 
@@ -374,17 +403,21 @@
         </div>
     </div>
 
-    <!-- Edit User Limits Popup Modal -->
+    <!-- Unified Edit User Popup Modal (Password, Limits, Reset Traffic, Delete) -->
     <div id="ovpn-limits-modal" class="bf-modal-overlay hidden" onclick="closeOvpnLimitsModal()">
         <div class="material-card bf-modal-box max-w-md space-y-4" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between gap-3">
-                <h3 id="ovpn-limits-title" class="text-base font-extrabold truncate" style="color: var(--bf-text);">Edit User Limits</h3>
-                <button type="button" onclick="closeOvpnLimitsModal()" class="bf-modal-close" aria-label="Close Edit Limits">
+                <h3 id="ovpn-limits-title" class="text-base font-extrabold truncate" style="color: var(--bf-text);">Edit User</h3>
+                <button type="button" onclick="closeOvpnLimitsModal()" class="bf-modal-close" aria-label="Close Edit User">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
                 </button>
             </div>
             <form onsubmit="submitOvpnLimits(event)" class="space-y-3.5">
                 <input type="hidden" id="ovpn-limits-sysname" value="">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 mb-1">New Password (Optional)</label>
+                    <input id="ovpn-limits-pass" type="password" value="" placeholder="Leave blank to keep current" autocomplete="new-password" class="w-full px-3.5 py-2.5 rounded-xl text-sm">
+                </div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-gray-400 mb-1">Data Limit (GB, 0=∞)</label>
@@ -395,8 +428,35 @@
                         <input id="ovpn-limits-days" type="number" value="0" min="0" max="3650" class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
                     </div>
                 </div>
-                <div class="flex justify-center pt-1">
-                    <button type="submit" class="w-full sm:w-auto sm:min-w-[160px] px-6 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition text-center">Save Limits</button>
+                <div class="flex items-center justify-center gap-2.5 pt-1">
+                    <button type="submit" class="flex-1 px-5 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-xs sm:text-sm transition text-center">Save Changes</button>
+                    <button type="button" onclick="resetOvpnTraffic(document.getElementById('ovpn-limits-sysname').value)" class="px-4 py-2.5 rounded-xl bg-[#1F1F24] hover:bg-[#2C2C32] border border-[#2C2C2E] text-gray-200 font-semibold text-xs sm:text-sm transition whitespace-nowrap">Reset Traffic</button>
+                </div>
+            </form>
+            <div class="bf-danger-zone">
+                <div>
+                    <div class="text-xs font-bold text-[#F28B82]">Delete User</div>
+                    <div class="text-[11px] text-gray-400">Revokes certificate and removes this user permanently.</div>
+                </div>
+                <button type="button" onclick="closeOvpnLimitsModal(); revokeOvpnUser(document.getElementById('ovpn-limits-sysname').value);" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#3B1A1A] hover:bg-[#522424] text-[#F28B82] text-xs font-bold transition text-center">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk Action Value Prompt Modal -->
+    <div id="ovpn-batch-modal" class="bf-modal-overlay hidden" onclick="closeOvpnBatchModal()">
+        <div class="material-card bf-modal-box max-w-sm space-y-4" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between gap-3">
+                <h3 id="ovpn-batch-title" class="text-base font-extrabold" style="color: var(--bf-text);">Bulk Update</h3>
+                <button type="button" onclick="closeOvpnBatchModal()" class="bf-modal-close" aria-label="Close"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            </div>
+            <form onsubmit="submitOvpnBatchPrompt(event)" class="space-y-3.5">
+                <div>
+                    <label id="ovpn-batch-input-label" class="block text-xs font-semibold text-gray-400 mb-1">Value</label>
+                    <input id="ovpn-batch-input" type="number" min="0" step="any" required class="w-full px-3.5 py-2.5 rounded-xl text-sm font-mono">
+                </div>
+                <div class="flex justify-center">
+                    <button type="submit" class="w-full px-5 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] font-bold text-sm transition">Apply</button>
                 </div>
             </form>
         </div>
@@ -479,14 +539,16 @@
         }
         syncOvpnAddSubmitLabel();
     }
-    function openOvpnLimitsModal(sysName, displayName, limitGb, remDays) {
+    function openOvpnEditModal(sysName, displayName, limitGb, remDays) {
         document.getElementById('ovpn-limits-sysname').value = sysName;
-        document.getElementById('ovpn-limits-title').textContent = `Limits — ${displayName}`;
+        document.getElementById('ovpn-limits-title').textContent = `Edit — ${displayName}`;
+        document.getElementById('ovpn-limits-pass').value = '';
         document.getElementById('ovpn-limits-gb').value = limitGb || '0';
         document.getElementById('ovpn-limits-days').value = remDays || '0';
         const m = document.getElementById('ovpn-limits-modal');
         if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
     }
+    function openOvpnLimitsModal(sysName, displayName, limitGb, remDays) { openOvpnEditModal(sysName, displayName, limitGb, remDays); }
     function closeOvpnLimitsModal() {
         const m = document.getElementById('ovpn-limits-modal');
         if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
@@ -496,20 +558,94 @@
         const sysName = document.getElementById('ovpn-limits-sysname').value;
         const gb = document.getElementById('ovpn-limits-gb').value || '0';
         const days = document.getElementById('ovpn-limits-days').value || '0';
+        const password = document.getElementById('ovpn-limits-pass').value || '';
         const res = await fetch(`/openvpn/api/clients/${encodeURIComponent(sysName)}/limits`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ data_limit_gb: gb, exp_days: days })
+            body: JSON.stringify({ data_limit_gb: gb, exp_days: days, password })
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-            showOvpnAlert(data.error || 'Failed to update limits.', true);
+            showOvpnAlert(data.error || 'Failed to update user.', true);
             return;
         }
         closeOvpnLimitsModal();
-        showOvpnAlert('User limits updated.', false);
+        showOvpnAlert('User updated.', false);
         setTimeout(() => window.location.reload(), 300);
     }
+    function openOvpnConfigModal(sysName, displayName) {
+        const dl = document.getElementById('ovpn-cfg-dl-btn');
+        if (dl) dl.href = `/openvpn/download/${encodeURIComponent(sysName)}`;
+        openOvpnQrModal(sysName, displayName);
+    }
+    let ovpnPendingBatchAction = '';
+    function getOvpnSelected() {
+        return Array.from(document.querySelectorAll('.ovpn-user-chk:checked')).map(c => c.value);
+    }
+    function syncOvpnBulkUI() {
+        const all = document.querySelectorAll('.ovpn-user-chk');
+        const sel = getOvpnSelected();
+        const master = document.getElementById('ovpn-chk-all');
+        if (master) {
+            master.checked = all.length > 0 && sel.length === all.length;
+            master.indeterminate = sel.length > 0 && sel.length < all.length;
+        }
+        const lbl = document.getElementById('ovpn-bulk-label');
+        if (lbl) lbl.textContent = sel.length > 0 ? `Actions (${sel.length})` : 'Actions';
+        document.querySelectorAll('#ovpn-bulk-menu [data-need-sel]').forEach(b => { b.disabled = sel.length === 0; });
+    }
+    function ovpnSelectAll(state) {
+        document.querySelectorAll('.ovpn-user-chk').forEach(c => { c.checked = Boolean(state); });
+        syncOvpnBulkUI();
+        document.getElementById('ovpn-bulk-menu')?.classList.add('hidden');
+    }
+    function toggleOvpnBulkMenu(ev) {
+        ev.stopPropagation();
+        syncOvpnBulkUI();
+        document.getElementById('ovpn-bulk-menu')?.classList.toggle('hidden');
+    }
+    function openOvpnBatchPrompt(action, title, label, defVal) {
+        if (!getOvpnSelected().length) return;
+        ovpnPendingBatchAction = action;
+        document.getElementById('ovpn-bulk-menu')?.classList.add('hidden');
+        document.getElementById('ovpn-batch-title').textContent = title;
+        document.getElementById('ovpn-batch-input-label').textContent = label;
+        const inp = document.getElementById('ovpn-batch-input');
+        inp.value = defVal;
+        inp.step = action === 'set_expiry' ? '1' : 'any';
+        const m = document.getElementById('ovpn-batch-modal');
+        if (m) { m.classList.remove('hidden'); m.classList.add('flex'); inp.focus(); }
+    }
+    function closeOvpnBatchModal() {
+        const m = document.getElementById('ovpn-batch-modal');
+        if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+    async function submitOvpnBatchPrompt(e) {
+        e.preventDefault();
+        const val = document.getElementById('ovpn-batch-input').value;
+        closeOvpnBatchModal();
+        await runOvpnBatch(ovpnPendingBatchAction, val);
+    }
+    async function runOvpnBatch(action, value) {
+        const users = getOvpnSelected();
+        document.getElementById('ovpn-bulk-menu')?.classList.add('hidden');
+        if (!users.length) return;
+        if (action === 'delete' && !confirm(`Permanently delete ${users.length} selected user(s)?`)) return;
+        if (action === 'reset_traffic' && !confirm(`Reset traffic to 0 for ${users.length} selected user(s)?`)) return;
+        const res = await fetch('/openvpn/api/clients/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, users, value })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) { showOvpnAlert(data.error || 'Batch action failed.', true); return; }
+        showOvpnAlert(`Updated ${data.affected} user(s).`, false);
+        setTimeout(() => window.location.reload(), 300);
+    }
+    document.addEventListener('click', (e) => {
+        const w = document.getElementById('ovpn-bulk-wrap');
+        if (w && !w.contains(e.target)) document.getElementById('ovpn-bulk-menu')?.classList.add('hidden');
+    });
     async function resetOvpnTraffic(sysName) {
         if (!confirm(`Reset traffic counter to 0 for '${sysName}'?`)) return;
         const res = await fetch(`/openvpn/api/clients/${encodeURIComponent(sysName)}/reset-traffic`, { method: 'POST' });
@@ -572,6 +708,8 @@
             closeOvpnSettingsModal();
             closeOvpnAddModal();
             closeOvpnLimitsModal();
+            closeOvpnBatchModal();
+            closeOvpnQrModal();
         }
     });
 

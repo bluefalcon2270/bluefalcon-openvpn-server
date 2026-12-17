@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BlueFalcon Server OpenVPN — Client Certificate & Engine Operations
+# BlueFalcon OpenVPN Server — Client Certificate & Engine Operations
 # Version: v1.1
 # Usage: client_ops.sh <build_client <user> <pass> | revoke_cert <user> | purge_engine>
 # ==============================================================================

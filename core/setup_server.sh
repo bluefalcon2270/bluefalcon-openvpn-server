@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BlueFalcon Server OpenVPN — Dual-Stack Server Engine Installer
+# BlueFalcon OpenVPN Server — Dual-Stack Server Engine Installer
 # Version: v1.11
 # Usage: setup_server.sh [udp|tcp] [port] [dns1] [dns2] [unlimited|1]
 # ==============================================================================

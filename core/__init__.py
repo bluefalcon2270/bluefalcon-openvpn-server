@@ -1,1 +1,1 @@
-"""Core backend modules for BlueFalcon Server OpenVPN."""
+"""Core backend modules for BlueFalcon OpenVPN Server."""

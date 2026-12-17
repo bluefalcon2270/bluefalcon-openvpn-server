@@ -1,4 +1,4 @@
-"""Isolated SQLite database layer for BlueFalcon Server OpenVPN (/opt/bluefalcon/openvpn/data/openvpn.db)."""
+"""Isolated SQLite database layer for BlueFalcon OpenVPN Server (/opt/bluefalcon/openvpn/data/openvpn.db)."""
 
 from __future__ import annotations
 
@@ -66,6 +66,7 @@ def _ensure_client_columns(conn: sqlite3.Connection) -> None:
         ("live_rx", "INTEGER NOT NULL DEFAULT 0"),
         ("live_tx", "INTEGER NOT NULL DEFAULT 0"),
         ("pause_reason", "TEXT NOT NULL DEFAULT ''"),
+        ("total_days", "INTEGER NOT NULL DEFAULT 0"),
     ]
     for col, ddl in migrations:
         if col not in cols:
@@ -105,6 +106,7 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
                 live_rx INTEGER NOT NULL DEFAULT 0,
                 live_tx INTEGER NOT NULL DEFAULT 0,
                 pause_reason TEXT NOT NULL DEFAULT '',
+                total_days INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL DEFAULT 0
             )
             """
@@ -183,17 +185,18 @@ def add_client(
 
     sys_name = sanitize_system_name(clean_display)
     now = int(time.time())
-    exp_ts = now + (int(exp_days) * 86400) if int(exp_days) > 0 else 0
+    d_int = max(0, int(exp_days))
+    exp_ts = now + (d_int * 86400) if d_int > 0 else 0
     limit_bytes = gb_to_bytes(data_limit_gb)
 
     conn = get_connection(db_path)
     try:
         conn.execute(
             """
-            INSERT INTO clients (system_name, display_name, password, status, exp_ts, rx, tx, data_limit_bytes, live_rx, live_tx, pause_reason, created_at)
-            VALUES (?, ?, ?, 'active', ?, 0, 0, ?, 0, 0, '', ?)
+            INSERT INTO clients (system_name, display_name, password, status, exp_ts, rx, tx, data_limit_bytes, live_rx, live_tx, pause_reason, total_days, created_at)
+            VALUES (?, ?, ?, 'active', ?, 0, 0, ?, 0, 0, '', ?, ?)
             """,
-            (sys_name, clean_display, clean_pw, exp_ts, limit_bytes, now),
+            (sys_name, clean_display, clean_pw, exp_ts, limit_bytes, d_int, now),
         )
         conn.commit()
     except sqlite3.IntegrityError as exc:
@@ -262,22 +265,36 @@ def toggle_client_status(
 def update_client_limits(
     system_name: str,
     data_limit_gb: float | int | None = None,
+    add_data_gb: float | int | None = None,
     exp_days: int | None = None,
+    password: str | None = None,
     db_path: Path = DEFAULT_DB_PATH,
     users_db_path: Path = DEFAULT_USERS_DB,
 ) -> dict[str, Any]:
-    """Update a user's traffic quota (GB, 0=unlimited) and/or expiry (days from now, 0=unlimited)."""
+    """Update a user's traffic quota, expiry, and/or password."""
     init_db(db_path)
     client = get_client(system_name, db_path)
     if not client:
         raise KeyError(f"User '{system_name}' not found.")
     new_limit = int(client.get("data_limit_bytes") or 0)
     new_exp = int(client.get("exp_ts") or 0)
+    new_total_days = int(client.get("total_days") or 0)
+    new_pw = str(client.get("password") or "")
     if data_limit_gb is not None:
         new_limit = gb_to_bytes(data_limit_gb)
+    if add_data_gb is not None:
+        delta_b = gb_to_bytes(add_data_gb)
+        if delta_b > 0:
+            new_limit = new_limit + delta_b
     if exp_days is not None:
         d = max(0, int(exp_days))
         new_exp = (int(time.time()) + d * 86400) if d > 0 else 0
+        new_total_days = d
+    if password is not None and password.strip():
+        clean_pw = password.strip().replace(":", "").replace("\n", "").replace("\r", "")
+        if not clean_pw:
+            raise ValueError("Password cannot contain only invalid characters.")
+        new_pw = clean_pw
 
     reason = str(client.get("pause_reason") or "")
     used = int(client.get("rx") or 0) + int(client.get("tx") or 0)
@@ -289,8 +306,8 @@ def update_client_limits(
     conn = get_connection(db_path)
     try:
         conn.execute(
-            "UPDATE clients SET data_limit_bytes = ?, exp_ts = ?, pause_reason = ? WHERE system_name = ?",
-            (new_limit, new_exp, reason, system_name),
+            "UPDATE clients SET data_limit_bytes = ?, exp_ts = ?, total_days = ?, password = ?, pause_reason = ? WHERE system_name = ?",
+            (new_limit, new_exp, new_total_days, new_pw, reason, system_name),
         )
         conn.commit()
     finally:

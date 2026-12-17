@@ -1,4 +1,4 @@
-"""1-minute expiry & data-limit enforcement for BlueFalcon Server OpenVPN users."""
+"""1-minute expiry & data-limit enforcement for BlueFalcon OpenVPN Server users."""
 
 from __future__ import annotations
 

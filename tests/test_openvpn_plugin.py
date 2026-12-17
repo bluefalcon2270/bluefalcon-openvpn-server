@@ -1,4 +1,4 @@
-"""Unit & end-to-end Panel Core integration tests for BlueFalcon Server OpenVPN."""
+"""Unit & end-to-end Panel Core integration tests for BlueFalcon OpenVPN Server."""
 
 from __future__ import annotations
 

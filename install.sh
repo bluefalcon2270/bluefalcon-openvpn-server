@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BlueFalcon Server OpenVPN — Unified Installer
-# Version: v1.19
+# BlueFalcon OpenVPN Server — Unified Installer
+# Version: v1.20
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
 
 set -uo pipefail
 
-readonly OVPN_REPO="https://github.com/bluefalcon2270/bluefalcon-server-openvpn.git"
-readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/bluefalcon-server-openvpn/main/VERSION"
+readonly OVPN_REPO="https://github.com/bluefalcon2270/bluefalcon-openvpn-server.git"
+readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/bluefalcon-openvpn-server/main/VERSION"
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.19"
+readonly FALLBACK_VERSION="v1.20"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -104,7 +104,7 @@ check_ovpn_port_conflict() {
             local xui_t
             xui_t="$(python3 -c "import sqlite3,sys; c=sqlite3.connect('/etc/x-ui/x-ui.db'); p=c.execute(\"SELECT value FROM settings WHERE key='webPort'\").fetchone(); i=c.execute('SELECT remark FROM inbounds WHERE enable=1 AND port=?',(int(sys.argv[1]),)).fetchone(); print('1' if ((p and str(p[0])==sys.argv[1]) or i) else '0')" "${port}" 2>/dev/null || echo '0')"
             if [[ "${xui_t}" == "1" ]]; then
-                echo "Port ${port}/tcp is already in use by 3X-UI (Server Xray)."
+                echo "Port ${port}/tcp is already in use by 3X-UI (Xray Server)."
                 return 1
             fi
         fi
@@ -117,7 +117,7 @@ check_ovpn_port_conflict() {
             local wg_p
             wg_p="$(python3 -c "import sqlite3; c=sqlite3.connect('/opt/bluefalcon/wireguard/data/wireguard.db'); r=c.execute('SELECT port, is_installed FROM settings WHERE id=1').fetchone(); print(r[0] if (r and r[1]==1) else '')" 2>/dev/null || true)"
             if [[ -n "${wg_p}" && "${wg_p}" == "${port}" ]]; then
-                echo "Port ${port}/udp is already in use by BlueFalcon Server WireGuard."
+                echo "Port ${port}/udp is already in use by BlueFalcon WireGuard Server."
                 return 1
             fi
         fi
@@ -125,7 +125,7 @@ check_ovpn_port_conflict() {
             local xui_u
             xui_u="$(python3 -c "import sqlite3,sys; c=sqlite3.connect('/etc/x-ui/x-ui.db'); i=c.execute('SELECT remark FROM inbounds WHERE enable=1 AND port=?',(int(sys.argv[1]),)).fetchone(); print('1' if i else '0')" "${port}" 2>/dev/null || echo '0')"
             if [[ "${xui_u}" == "1" ]]; then
-                echo "Port ${port}/udp is already in use by 3X-UI (Server Xray)."
+                echo "Port ${port}/udp is already in use by 3X-UI (Xray Server)."
                 return 1
             fi
         fi
@@ -171,6 +171,7 @@ sync_repo() {
     mkdir -p /opt/bluefalcon
     if [[ -d "${INSTALL_DIR}/.git" ]]; then
         echo -e "${CYAN}[*]${NC} Updating ${INSTALL_DIR}..."
+        git -C "${INSTALL_DIR}" remote set-url origin "${OVPN_REPO}" 2>/dev/null || true
         git -C "${INSTALL_DIR}" fetch --all --prune
         git -C "${INSTALL_DIR}" reset --hard origin/main
     else
@@ -210,7 +211,7 @@ collect_ovpn_config() {
     # Step 1: Protocol
     clear
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${ver})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
     echo -e "  ${CYAN}1.${NC} UDP  (Faster & lower latency — Recommended)"
@@ -229,7 +230,7 @@ collect_ovpn_config() {
     # Step 2: Port (1-65535)
     clear
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${ver})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
     local def_port=""
@@ -252,7 +253,7 @@ collect_ovpn_config() {
     # Step 3: DNS
     clear
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${ver})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
     echo -e "  ${CYAN}1.${NC} Cloudflare  (1.1.1.1 / 1.0.0.1)"
@@ -302,7 +303,7 @@ collect_ovpn_config() {
     # Step 4: Connection Limit
     clear
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${ver})        ${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${ver})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
     echo -e "  ${CYAN}1.${NC} Unlimited  (Each user can connect on unlimited devices)"
@@ -376,7 +377,7 @@ else:
                 done
             fi
         fi
-        echo -e "${GREEN}[✔]${NC} BlueFalcon Server OpenVPN ($(get_local_version)) ready. Command: ${CYAN}bf-ovpn${NC}"
+        echo -e "${GREEN}[✔]${NC} BlueFalcon OpenVPN Server ($(get_local_version)) ready. Command: ${CYAN}bf-ovpn${NC}"
         return 0
     fi
 
@@ -391,7 +392,7 @@ else:
         # Case 1B: Newer version available
         clear
         echo -e "${BOLD_BLUE}==================================================${NC}"
-        echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${local_ver:-unknown})        ${NC}"
+        echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${local_ver:-unknown})        ${NC}"
         echo -e "${BOLD_BLUE}==================================================${NC}"
         echo ""
         echo -e "  Status          : ${GREEN}Already installed${NC}"
@@ -400,7 +401,7 @@ else:
         echo ""
 
         local upd=""
-        read_tty "Update BlueFalcon Server OpenVPN to ${latest_ver}? [Y/n]: " upd
+        read_tty "Update BlueFalcon OpenVPN Server to ${latest_ver}? [Y/n]: " upd
         case "${upd:-Y}" in
             [Nn]*)
                 launch_cli
@@ -411,7 +412,7 @@ else:
         # Case 1A: Fresh unified install (CLI + OpenVPN server)
         clear
         echo -e "${BOLD_BLUE}==================================================${NC}"
-        echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${latest_ver})        ${NC}"
+        echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${latest_ver})        ${NC}"
         echo -e "${BOLD_BLUE}==================================================${NC}"
         echo ""
         echo -e "  Dual-Stack OpenVPN Server & User Manager"
@@ -420,7 +421,7 @@ else:
         echo ""
 
         local ans=""
-        read_tty "Install BlueFalcon Server OpenVPN (${latest_ver})? [Y/n]: " ans
+        read_tty "Install BlueFalcon OpenVPN Server (${latest_ver})? [Y/n]: " ans
         case "${ans:-Y}" in
             [Nn]*)
                 echo -e "\nCancelled."
@@ -443,7 +444,7 @@ else:
         bash "${INSTALL_DIR}/core/setup_server.sh" "${CFG_PROTO}" "${CFG_PORT}" "${CFG_DNS1}" "${CFG_DNS2}" "${CFG_LIMIT}" || true
     fi
 
-    echo -e "\n${GREEN}[✔]${NC} BlueFalcon Server OpenVPN ($(get_local_version)) ready! Use '${CYAN}bf-ovpn${NC}' anytime."
+    echo -e "\n${GREEN}[✔]${NC} BlueFalcon OpenVPN Server ($(get_local_version)) ready! Use '${CYAN}bf-ovpn${NC}' anytime."
     sleep 1
     launch_cli
 }

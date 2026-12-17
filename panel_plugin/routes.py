@@ -1,4 +1,4 @@
-"""Drop-in Flask Blueprint for BlueFalcon Server OpenVPN."""
+"""Drop-in Flask Blueprint for BlueFalcon OpenVPN Server."""
 
 from __future__ import annotations
 
@@ -324,17 +324,22 @@ def create_blueprint(app: Flask) -> Blueprint:
             exp_days = max(0, min(3650, int(days_raw))) if days_raw not in (None, "") else None
         except ValueError:
             return jsonify({"ok": False, "error": "Invalid expiry days."}), 400
+        password_raw = payload.get("password")
+        password = str(password_raw).strip() if password_raw not in (None, "") else None
+        if password is not None and (":" in password or re.search(r"\s", password)):
+            return jsonify({"ok": False, "error": "Invalid password. Spaces and ':' are not allowed."}), 400
         try:
             updated = db_mod.update_client_limits(
                 system_name,
                 data_limit_gb=data_limit_gb,
                 exp_days=exp_days,
+                password=password,
                 db_path=db_path,
                 users_db_path=users_db_path,
             )
             return jsonify({"ok": True, "user": updated})
-        except KeyError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 404
+        except (KeyError, ValueError) as exc:
+            return jsonify({"ok": False, "error": str(exc)}), (404 if isinstance(exc, KeyError) else 400)
 
     @bp.route("/api/clients/<system_name>/reset-traffic", methods=["POST"])
     @login_required
@@ -349,6 +354,54 @@ def create_blueprint(app: Flask) -> Blueprint:
         if not ok:
             return jsonify({"ok": False, "error": "User not found."}), 404
         return jsonify({"ok": True})
+
+    @bp.route("/api/clients/batch", methods=["POST"])
+    @login_required
+    def api_clients_batch():
+        payload = request.get_json(silent=True) or {}
+        action = str(payload.get("action") or "").strip().lower()
+        names = [str(n).strip() for n in (payload.get("users") or []) if str(n).strip()]
+        if not names:
+            return jsonify({"ok": False, "error": "Select at least one user."}), 400
+        if action not in {"enable", "disable", "reset_traffic", "add_traffic", "set_traffic", "set_expiry", "delete"}:
+            return jsonify({"ok": False, "error": "Invalid batch action."}), 400
+        val_raw = payload.get("value")
+        num_val = 0.0
+        if action in {"add_traffic", "set_traffic", "set_expiry"}:
+            try:
+                num_val = float(val_raw if val_raw not in (None, "") else 0)
+                if num_val < 0 or (action == "set_expiry" and num_val > 3650) or (action != "set_expiry" and num_val > 1_000_000):
+                    raise ValueError
+            except ValueError:
+                return jsonify({"ok": False, "error": "Invalid numeric value."}), 400
+
+        live_map = svc_mod.parse_status_log(status_log_path) if action == "reset_traffic" else {}
+        affected = 0
+        for sys_name in names:
+            client = db_mod.get_client(sys_name, db_path=db_path)
+            if not client:
+                continue
+            if action == "enable":
+                db_mod.set_client_status(sys_name, "active", db_path=db_path, users_db_path=users_db_path)
+            elif action == "disable":
+                db_mod.set_client_status(sys_name, "paused", pause_reason="manual", db_path=db_path, users_db_path=users_db_path)
+                svc_mod.kill_live_client(sys_name)
+            elif action == "reset_traffic":
+                lv = live_map.get(sys_name) or {}
+                db_mod.reset_client_traffic(sys_name, cur_live_rx=int(lv.get("rx") or 0), cur_live_tx=int(lv.get("tx") or 0), db_path=db_path)
+            elif action == "add_traffic":
+                db_mod.update_client_limits(sys_name, add_data_gb=num_val, db_path=db_path, users_db_path=users_db_path)
+            elif action == "set_traffic":
+                db_mod.update_client_limits(sys_name, data_limit_gb=num_val, db_path=db_path, users_db_path=users_db_path)
+            elif action == "set_expiry":
+                db_mod.update_client_limits(sys_name, exp_days=int(num_val), db_path=db_path, users_db_path=users_db_path)
+            elif action == "delete":
+                svc_mod.kill_live_client(sys_name)
+                if CLIENT_OPS.is_file() and (MODULE_DIR / "easy-rsa" / "easyrsa").is_file():
+                    subprocess.run(["bash", str(CLIENT_OPS), "revoke_cert", sys_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                db_mod.delete_client(sys_name, db_path=db_path, users_db_path=users_db_path)
+            affected += 1
+        return jsonify({"ok": True, "affected": affected})
 
     @bp.route("/api/toggle/<system_name>", methods=["POST"])
     @login_required

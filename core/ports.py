@@ -1,4 +1,4 @@
-"""Cross-tool TCP/UDP port conflict detection for BlueFalcon Server OpenVPN."""
+"""Cross-tool TCP/UDP port conflict detection for BlueFalcon OpenVPN Server."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _check_xui_port(port: int, proto: str, xui_db: Path = Path("/etc/x-ui/x-ui.d
             p_row = conn.execute("SELECT value FROM settings WHERE key = 'webPort'").fetchone()
             if p_row and str(p_row[0]).isdigit() and int(p_row[0]) == int(port):
                 conn.close()
-                return f"Port {port}/tcp is already in use by 3X-UI (Server Xray)."
+                return f"Port {port}/tcp is already in use by 3X-UI (Xray Server)."
         inb = conn.execute(
             "SELECT remark FROM inbounds WHERE enable = 1 AND port = ?",
             (int(port),),
@@ -122,14 +122,14 @@ def check_port_conflict(
             "SELECT port, is_installed FROM settings WHERE id = 1",
         )
         if wg_row and int(wg_row[1]) == 1 and int(wg_row[0]) == port:
-            return f"Port {port}/udp is already in use by BlueFalcon Server WireGuard."
+            return f"Port {port}/udp is already in use by BlueFalcon WireGuard Server."
 
         awg_row = _read_sqlite_single(
             modules_root / "amneziawg" / "data" / "amneziawg.db",
             "SELECT port, is_installed FROM settings WHERE id = 1",
         )
         if awg_row and int(awg_row[1]) == 1 and int(awg_row[0]) == port:
-            return f"Port {port}/udp is already in use by BlueFalcon Server AmneziaWG."
+            return f"Port {port}/udp is already in use by BlueFalcon AmneziaWG Server."
 
         xui_conflict = _check_xui_port(port, "udp")
         if xui_conflict:

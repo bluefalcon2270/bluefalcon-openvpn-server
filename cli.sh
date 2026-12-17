@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BlueFalcon Server OpenVPN — Standalone CLI (bf-ovpn)
-# Version: v1.19
+# BlueFalcon OpenVPN Server — Standalone CLI (bf-ovpn)
+# Version: v1.20
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -11,12 +11,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 readonly SCRIPT_DIR
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
-readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/bluefalcon-server-openvpn/main/VERSION"
+readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/bluefalcon-openvpn-server/main/VERSION"
 
 if [[ -f "${SCRIPT_DIR}/VERSION" ]]; then
     OVPN_VERSION="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
 else
-    OVPN_VERSION="v1.19"
+    OVPN_VERSION="v1.20"
 fi
 readonly OVPN_VERSION
 
@@ -643,7 +643,7 @@ menu_update_openvpn() {
     latest_ver="${latest_ver:-${OVPN_VERSION}}"
 
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${OVPN_VERSION})        ${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${OVPN_VERSION})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
 
@@ -661,7 +661,7 @@ menu_update_openvpn() {
     echo ""
 
     local upd=""
-    read_tty "Update BlueFalcon Server OpenVPN to ${latest_ver}? [Y/n]: " upd || return 0
+    read_tty "Update BlueFalcon OpenVPN Server to ${latest_ver}? [Y/n]: " upd || return 0
     case "${upd:-Y}" in
         [Nn]*) return 0 ;;
         *)
@@ -678,7 +678,7 @@ menu_update_openvpn() {
 }
 
 show_help() {
-    echo "BlueFalcon Server OpenVPN (${OVPN_VERSION})"
+    echo "BlueFalcon OpenVPN Server (${OVPN_VERSION})"
     echo ""
     echo "Usage: bf-ovpn [command]"
     echo ""
@@ -692,7 +692,7 @@ show_help() {
 show_main_menu() {
     clear
     echo -e "${BOLD_BLUE}==================================================${NC}"
-    echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${OVPN_VERSION})        ${NC}"
+    echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${OVPN_VERSION})        ${NC}"
     echo -e "${BOLD_BLUE}==================================================${NC}"
     echo ""
     print_status_block
@@ -712,7 +712,7 @@ show_main_menu() {
 main() {
     case "${1:-}" in
         version|-v|--version)
-            echo "BlueFalcon Server OpenVPN ${OVPN_VERSION}"
+            echo "BlueFalcon OpenVPN Server ${OVPN_VERSION}"
             exit 0
             ;;
         help|-h|--help)
@@ -722,7 +722,7 @@ main() {
         status)
             echo ""
             echo -e "${BOLD_BLUE}==================================================${NC}"
-            echo -e "${BOLD_BLUE}        🦅 BlueFalcon Server OpenVPN (${OVPN_VERSION})        ${NC}"
+            echo -e "${BOLD_BLUE}        🦅 BlueFalcon OpenVPN Server (${OVPN_VERSION})        ${NC}"
             echo -e "${BOLD_BLUE}==================================================${NC}"
             echo ""
             print_status_block
