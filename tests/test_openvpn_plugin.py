@@ -179,6 +179,7 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     assert b"Add New User" in installed_page.data
     assert b"ovpn-bulk-toggle" in installed_page.data
     assert b"bf-card-row-head" in installed_page.data
+    assert b"bf-users-table" in installed_page.data
     assert b"Users (0)" in installed_page.data
     assert b'value="User1"' in installed_page.data
     assert b'value="1234"' in installed_page.data
