@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon OpenVPN Server — Unified Installer
-# Version: v1.23
+# Version: v1.24
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -13,7 +13,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 readonly INSTALL_DIR="/opt/bluefalcon/openvpn"
 readonly BIN_CMD="/usr/local/bin/bf-ovpn"
 readonly PANEL_SERVICE="bluefalcon-panel"
-readonly FALLBACK_VERSION="v1.23"
+readonly FALLBACK_VERSION="v1.24"
 
 readonly GREEN='\033[0;32m'
 readonly RED='\033[0;31m'
@@ -92,9 +92,12 @@ check_ovpn_port_conflict() {
                 return 1
             fi
         fi
-        if [[ -f /opt/bluefalcon/panel/data/panel.db ]] && command -v python3 >/dev/null 2>&1; then
+        local panel_db=""
+        [[ -f /opt/bluefalcon/suite/data/panel.db ]] && panel_db="/opt/bluefalcon/suite/data/panel.db"
+        [[ -z "${panel_db}" && -f /opt/bluefalcon/panel/data/panel.db ]] && panel_db="/opt/bluefalcon/panel/data/panel.db"
+        if [[ -n "${panel_db}" ]] && command -v python3 >/dev/null 2>&1; then
             local panel_p
-            panel_p="$(python3 -c "import sqlite3; c=sqlite3.connect('/opt/bluefalcon/panel/data/panel.db'); r=c.execute(\"SELECT value FROM settings WHERE key='panel_port'\").fetchone(); print(r[0] if r else '')" 2>/dev/null || true)"
+            panel_p="$(python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=c.execute(\"SELECT value FROM settings WHERE key='panel_port'\").fetchone(); print(r[0] if r else '')" "${panel_db}" 2>/dev/null || true)"
             if [[ -n "${panel_p}" && "${panel_p}" == "${port}" ]]; then
                 echo "Port ${port}/tcp is already in use by BlueFalcon Web Panel."
                 return 1

@@ -18,7 +18,12 @@ DEFAULT_STATUS_LOG = Path(
     os.environ.get("BF_OVPN_STATUS_LOG", "/var/log/openvpn/status.log")
 )
 PANEL_DB_PATH = Path(
-    os.environ.get("BF_PANEL_DB_PATH", "/opt/bluefalcon/panel/data/panel.db")
+    os.environ.get(
+        "BF_PANEL_DB_PATH",
+        "/opt/bluefalcon/suite/data/panel.db"
+        if Path("/opt/bluefalcon/suite/data/panel.db").is_file()
+        else "/opt/bluefalcon/panel/data/panel.db",
+    )
 )
 
 _speed_lock = threading.Lock()

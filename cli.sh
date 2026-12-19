@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon OpenVPN Server — Standalone CLI (bf-ovpn)
-# Version: v1.23
+# Version: v1.24
 # Install Path: /opt/bluefalcon/openvpn
 # Global Shortcut: bf-ovpn
 # ==============================================================================
@@ -16,7 +16,7 @@ readonly OVPN_VERSION_URL="https://raw.githubusercontent.com/bluefalcon2270/blue
 if [[ -f "${SCRIPT_DIR}/VERSION" ]]; then
     OVPN_VERSION="$(tr -d '[:space:]' < "${SCRIPT_DIR}/VERSION")"
 else
-    OVPN_VERSION="v1.23"
+    OVPN_VERSION="v1.24"
 fi
 readonly OVPN_VERSION
 
