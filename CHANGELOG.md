@@ -1,5 +1,10 @@
 # Changelog
 
+## [v1.22] - 2026-12-19
+### Added
+- **User Search & Quick Filters (`panel_plugin/templates/openvpn.html`):** Added a compact search box and `All` / `Online` / `Paused` filter pills above the OpenVPN users table (works on both desktop tables and mobile cards and stays synced with live status updates).
+- **Read-Only User Status Page (`panel_plugin/routes.py`, `openvpn.html`):** Added a public read-only `/openvpn/status/<token>` page showing remaining data, traffic bar, days left, and 1-click `.ovpn` download (24h token TTL) with a **Status Link** copy button inside the Config Manager popup.
+
 ## [v1.21] - 2026-12-17
 ### Changed
 - **Local Workspace Layout:** Updated `.agents/AGENTS.md` and `tests/test_openvpn_plugin.py` sibling `Panel` path to match `d:\Dev\Github\BlueFalcon\10- Server Suite\`.

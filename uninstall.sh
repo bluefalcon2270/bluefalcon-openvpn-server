@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # BlueFalcon OpenVPN Server — Unified Uninstaller
-# Version: v1.21
+# Version: v1.22
 # Removes OpenVPN server, PKI, user configs, /opt/bluefalcon/openvpn & bf-ovpn.
 # ==============================================================================
 
@@ -16,7 +16,7 @@ readonly RED='\033[0;31m'
 readonly BOLD_BLUE='\033[1;34m'
 readonly NC='\033[0m'
 
-OVPN_VERSION="v1.21"
+OVPN_VERSION="v1.22"
 [[ -f "${INSTALL_DIR}/VERSION" ]] && OVPN_VERSION="$(tr -d '[:space:]' < "${INSTALL_DIR}/VERSION")"
 
 has_tty() {

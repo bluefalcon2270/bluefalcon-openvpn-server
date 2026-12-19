@@ -97,6 +97,19 @@
                 </button>
             </div>
         </div>
+        {% if clients %}
+        <div class="bf-user-filter-bar">
+            <div class="bf-user-search-wrap">
+                <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/></svg>
+                <input id="ovpn-user-search" type="search" placeholder="Search users..." oninput="filterOvpnUsers()" class="bf-user-search" aria-label="Search OpenVPN users">
+            </div>
+            <div class="bf-filter-pills" role="group" aria-label="Filter users">
+                <button type="button" data-ovpn-filter="all" onclick="setOvpnFilter('all')" class="bf-filter-pill is-active">All</button>
+                <button type="button" data-ovpn-filter="online" onclick="setOvpnFilter('online')" class="bf-filter-pill">Online</button>
+                <button type="button" data-ovpn-filter="paused" onclick="setOvpnFilter('paused')" class="bf-filter-pill">Paused</button>
+            </div>
+        </div>
+        {% endif %}
         <div class="overflow-x-auto">
             <table class="bf-users-table text-left">
                 <colgroup>
@@ -134,7 +147,7 @@
                     {% set pct = (100 if (lim_b > 0 and used_b >= lim_b) else ((used_b * 100 / lim_b) if lim_b > 0 else 0)) %}
                     {% set rem_days = 0 if c.exp_ts == 0 else (0 if c.exp_ts < now_ts else ((c.exp_ts - now_ts) // 86400) + 1) %}
                     {% set tot_days = (c.total_days if (c.total_days and c.total_days >= rem_days) else rem_days) %}
-                    <tr class="hover:bg-[#1F1F22]/70 transition-colors">
+                    <tr class="hover:bg-[#1F1F22]/70 transition-colors" data-user-row="{{ c.system_name }}" data-search="{{ (c.display_name ~ ' ' ~ c.system_name)|lower }}" data-online="{{ '1' if st.get('online') else '0' }}" data-paused="{{ '1' if c.status == 'paused' else '0' }}">
                         <td class="py-3 px-2 text-center">
                             <input type="checkbox" class="bf-row-chk ovpn-user-chk" value="{{ c.system_name }}" onchange="syncOvpnBulkUI()" aria-label="Select {{ c.display_name }}">
                         </td>
@@ -206,10 +219,14 @@
                 </button>
             </div>
             <div id="ovpn-qr-body" class="bg-white p-4 rounded-2xl mx-auto flex items-center justify-center overflow-hidden" style="width: min(72vw, 300px); height: min(72vw, 300px);"></div>
-            <p class="text-[11px] text-gray-400">Scan with your phone camera to download <code class="text-[#A8C7FA]">.ovpn</code> (link expires in 10 minutes).</p>
+            <p class="text-[11px] text-gray-400">Scan with your phone camera to download <code class="text-[#A8C7FA]">.ovpn</code> (valid 24 hours).</p>
             <div class="flex items-center gap-2">
                 <input id="ovpn-qr-url" type="text" readonly class="flex-1 px-3 py-2 rounded-xl font-mono text-xs text-gray-300 min-w-0">
                 <button type="button" onclick="copyOvpnQrUrl()" class="px-3.5 py-2 rounded-xl bg-[#1F1F24] hover:bg-[#2C2C32] border border-[#2C2C2E] text-gray-200 text-xs font-bold shrink-0">Copy Link</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <input id="ovpn-status-url" type="text" readonly placeholder="Read-only user status link" class="flex-1 px-3 py-2 rounded-xl font-mono text-xs text-gray-300 min-w-0">
+                <button type="button" onclick="copyOvpnStatusUrl()" class="px-3.5 py-2 rounded-xl bg-[#1F1F24] hover:bg-[#2C2C32] border border-[#2C2C2E] text-gray-200 text-xs font-bold shrink-0">Status Link</button>
             </div>
             <div class="flex items-center justify-center gap-2.5 pt-1">
                 <a id="ovpn-cfg-dl-btn" href="#" class="flex-1 px-4 py-2.5 rounded-xl bg-[#A8C7FA] hover:bg-[#8AB4F8] text-[#0F0F11] text-xs font-bold transition inline-flex items-center justify-center gap-1.5">
@@ -786,6 +803,33 @@
             btn.classList.toggle('on', data.status !== 'paused');
             btn.classList.toggle('off', data.status === 'paused');
         }
+        const row = document.querySelector(`tr[data-user-row="${CSS.escape(sysName)}"]`);
+        if (row) {
+            row.dataset.paused = data.status === 'paused' ? '1' : '0';
+            filterOvpnUsers();
+        }
+    }
+
+    let ovpnFilterState = 'all';
+    function setOvpnFilter(mode) {
+        ovpnFilterState = mode;
+        document.querySelectorAll('[data-ovpn-filter]').forEach(b => {
+            b.classList.toggle('is-active', b.dataset.ovpnFilter === mode);
+        });
+        filterOvpnUsers();
+    }
+    function filterOvpnUsers() {
+        const q = (document.getElementById('ovpn-user-search')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('tr[data-user-row]').forEach(row => {
+            const hay = row.dataset.search || '';
+            const isOnline = row.dataset.online === '1';
+            const isPaused = row.dataset.paused === '1';
+            const matchText = !q || hay.includes(q);
+            const matchMode = ovpnFilterState === 'all'
+                || (ovpnFilterState === 'online' && isOnline)
+                || (ovpnFilterState === 'paused' && isPaused);
+            row.style.display = (matchText && matchMode) ? '' : 'none';
+        });
     }
 
     async function revokeOvpnUser(sysName) {
@@ -804,8 +848,10 @@
         const title = document.getElementById('ovpn-qr-title');
         const body = document.getElementById('ovpn-qr-body');
         const urlInput = document.getElementById('ovpn-qr-url');
+        const statusInput = document.getElementById('ovpn-status-url');
         title.textContent = displayName + ' — Download QR';
         urlInput.value = '';
+        if (statusInput) statusInput.value = '';
         body.innerHTML = '<span class="text-sm text-gray-500">Generating QR...</span>';
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -817,6 +863,7 @@
                 return;
             }
             urlInput.value = data.url || '';
+            if (statusInput) statusInput.value = data.status_url || '';
             if (data.svg) {
                 body.innerHTML = data.svg;
                 const svgEl = body.querySelector('svg');
@@ -845,6 +892,15 @@
         try {
             await navigator.clipboard.writeText(url);
             showOvpnAlert('Download link copied to clipboard.', false);
+        } catch (_) {}
+    }
+
+    async function copyOvpnStatusUrl() {
+        const url = document.getElementById('ovpn-status-url')?.value || '';
+        if (!url) return;
+        try {
+            await navigator.clipboard.writeText(url);
+            showOvpnAlert('Read-only status link copied to clipboard.', false);
         } catch (_) {}
     }
 
@@ -885,6 +941,11 @@
                     tg.classList.toggle('on', st.status !== 'paused');
                     tg.classList.toggle('off', st.status === 'paused');
                 }
+                const rowEl = document.querySelector(`tr[data-user-row="${CSS.escape(name)}"]`);
+                if (rowEl) {
+                    rowEl.dataset.online = st.online ? '1' : '0';
+                    if (st.status) rowEl.dataset.paused = st.status === 'paused' ? '1' : '0';
+                }
                 if (onl) {
                     if (st.status === 'paused' && st.pause_reason === 'quota') {
                         onl.className = 'bf-online-pill bg-[#3B1A1A] text-[#F28B82]';
@@ -900,6 +961,7 @@
                     }
                 }
             }
+            if (ovpnFilterState !== 'all') filterOvpnUsers();
         } catch (_) {}
     }, 2000);
     {% endif %}

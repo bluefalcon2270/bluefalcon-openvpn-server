@@ -205,17 +205,29 @@ def test_openvpn_plugin_mounts_cleanly_in_panel_core(tmp_path: Path):
     rst_res = client.post("/openvpn/api/clients/Bob/reset-traffic")
     assert rst_res.status_code == 200
 
-    # QR info generates a short-lived tokenized download URL that serves the .ovpn without session cookie
+    # QR info generates a tokenized download URL + public read-only status page
     (configs_dir / "Bob.ovpn").write_bytes(b"client\ndev tun\n")
     qr_res = client.get("/openvpn/api/qr-info/Bob")
     assert qr_res.status_code == 200
-    qr_url = qr_res.get_json()["url"]
+    qr_payload = qr_res.get_json()
+    qr_url = qr_payload["url"]
+    assert "/openvpn/status/" in qr_payload["status_url"]
     token_path = qr_url.split("/openvpn/qr-dl/")[1]
     anon_client = panel_app.test_client()
     dl_res = anon_client.get(f"/openvpn/qr-dl/{token_path}")
     assert dl_res.status_code == 200
     assert dl_res.data == b"client\ndev tun\n"
+    st_res = anon_client.get(f"/openvpn/status/{token_path}")
+    assert st_res.status_code == 200
+    assert b"Bob" in st_res.data
+    assert b"Download Config File" in st_res.data
+    assert anon_client.get("/openvpn/status/invalid-token").status_code == 404
     assert anon_client.get("/openvpn/qr-dl/invalid-token").status_code == 404
+
+    # Search & filter controls appear when users exist
+    page_with_users = client.get("/openvpn/").data
+    assert b'id="ovpn-user-search"' in page_with_users
+    assert b'data-ovpn-filter="online"' in page_with_users
 
     rev = client.post("/openvpn/api/revoke/Bob")
     assert rev.status_code == 200
